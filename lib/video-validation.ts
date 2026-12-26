@@ -1,10 +1,11 @@
 import { z } from 'zod';
+import { resolveVideoSource } from './video-providers';
 
 export function isSafeMediaUrl(value: string): boolean {
   const trimmed = value.trim();
   if (!trimmed) return false;
   if (trimmed.startsWith('/images/') || trimmed.startsWith('/api/media/')) {
-    return !trimmed.includes('..');
+    return !trimmed.includes('..') && !trimmed.includes('\\');
   }
   try {
     const parsed = new URL(trimmed);
@@ -12,6 +13,16 @@ export function isSafeMediaUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function isSupportedVideoUrl(value: string): boolean {
+  const resolved = resolveVideoSource(value);
+  return resolved.type === 'mp4' || resolved.type === 'hls' || resolved.type === 'iframe';
+}
+
+export function isSupportedEmbedUrl(value: string): boolean {
+  const resolved = resolveVideoSource(value);
+  return resolved.type === 'iframe';
 }
 
 export function toSlug(input: string): string {
@@ -44,7 +55,9 @@ export const createVideoSchema = z.object({
     .string()
     .trim()
     .regex(durationRegex, 'Duration must use MM:SS or HH:MM:SS format')
-    .default('04:00'),
+    .default('00:00'),
+  durationSeconds: z.number().int().min(0).max(86400 * 7).optional(),
+  durationFormatted: z.string().trim().max(20).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
   thumbnail: z
     .string()
@@ -55,7 +68,21 @@ export const createVideoSchema = z.object({
     .trim()
     .optional()
     .or(z.literal(''))
-    .refine((v) => !v || isSafeMediaUrl(v), 'Invalid video URL'),
+    .refine(
+      (v) => !v || isSupportedVideoUrl(v),
+      'Use a direct MP4/HLS (.m3u8) URL or a supported embed URL (My3Cloud, DoodStream, PeeStream, Dropload)'
+    ),
+  embedUrl: z
+    .string()
+    .trim()
+    .optional()
+    .or(z.literal(''))
+    .refine(
+      (v) => !v || isSupportedEmbedUrl(v),
+      'Embed URL must belong to an approved provider (My3Cloud, DoodStream, PeeStream, Dropload)'
+    ),
+  provider: z.string().trim().max(60).optional().or(z.literal('')),
+  metadataStatus: z.enum(['complete', 'partial', 'manual', 'failed']).optional(),
   region: z.enum(['sri-lanka', 'india']).nullable().optional(),
   status: z.enum(['published', 'draft']).default('published'),
   isHD: z.boolean().default(true),

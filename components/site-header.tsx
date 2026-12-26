@@ -15,7 +15,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 
 const SUPPORT_LINKS = [
-  { label: 'Admin Panel', href: '/admin' },
+  { label: 'Admin Login', href: '/admin' },
   { label: 'About us', href: '/about' },
   { label: 'Our Authors', href: '/authors' },
   { label: 'Saved & History', href: '/saved' },

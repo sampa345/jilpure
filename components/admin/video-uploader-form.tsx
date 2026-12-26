@@ -14,6 +14,7 @@ import {
   Link2,
 } from 'lucide-react';
 import { CATEGORIES, type VideoItem } from '@/lib/videos';
+import { resolveVideoSource } from '@/lib/video-providers';
 
 const PRESET_THUMBNAILS = [
   { label: 'Coastal Cliff', url: '/images/travel-coast.jpg' },
@@ -449,16 +450,34 @@ export function VideoUploaderForm({
               className="flex items-center gap-1.5 text-[12px] font-medium text-[#555] mb-1"
             >
               <Link2 className="w-3.5 h-3.5" />
-              Or paste a direct video URL (optional)
+              Or paste MP4, HLS (.m3u8), or embed URL (My3Cloud, DoodStream, PeeStream, Dropload)
             </label>
             <input
               id="video-url-input"
               type="text"
               value={videoUrl}
               onChange={(e) => setVideoUrl(e.target.value)}
-              placeholder="https://... or uploaded /api/media/..."
+              placeholder="https://... (.mp4, .m3u8, My3Cloud, DoodStream, PeeStream, Dropload)"
               className="w-full h-[36px] px-3 text-[13px] bg-white border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
             />
+            {videoUrl.trim() && (() => {
+              const detected = resolveVideoSource(videoUrl);
+              if (detected.type === 'invalid') {
+                return (
+                  <p className="mt-1.5 text-[11.5px] font-medium text-[#9b2c2c]">
+                    {detected.reason}
+                  </p>
+                );
+              }
+              if (detected.type === 'unavailable') return null;
+              return (
+                <p className="mt-1.5 text-[11.5px] font-medium text-[#2f6e17]">
+                  Detected player mode:{' '}
+                  <strong>{detected.label}</strong>{' '}
+                  {detected.type === 'iframe' ? '(iframe embed)' : '(Video.js 10)'}
+                </p>
+              );
+            })()}
           </div>
         </div>
 

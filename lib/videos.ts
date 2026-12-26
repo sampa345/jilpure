@@ -1,3 +1,6 @@
+import type { SubtitleTrack } from './video-providers';
+import type { MetadataStatus } from './metadata/types';
+
 export type SortKey = 'newest' | 'best' | 'most-viewed' | 'longest' | 'random';
 
 export interface VideoItem {
@@ -13,6 +16,7 @@ export interface VideoItem {
   creatorSlug: string;
   duration: string;
   durationSeconds: number;
+  durationFormatted?: string;
   views: number;
   viewsLabel: string;
   likes: number;
@@ -30,6 +34,10 @@ export interface VideoItem {
   documentary?: boolean;
   region?: 'sri-lanka' | 'india';
   videoUrl?: string;
+  embedUrl?: string;
+  provider?: string;
+  metadataStatus?: MetadataStatus;
+  subtitles?: SubtitleTrack[];
   status?: 'published' | 'draft';
 }
 

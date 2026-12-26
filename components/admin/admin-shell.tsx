@@ -13,25 +13,27 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowLeft,
+  ShieldCheck,
+  Link2,
 } from 'lucide-react';
 import type { VideoItem } from '@/lib/videos';
 import { VideoUploaderForm } from './video-uploader-form';
+import { EmbedImportPanel } from './embed-import-panel';
 import { VideosManagerTable } from './videos-manager-table';
 import { SupabaseSetupPanel } from './supabase-setup-panel';
 
-type AdminTab = 'overview' | 'upload' | 'videos' | 'supabase';
+type AdminTab = 'overview' | 'upload' | 'import' | 'videos' | 'supabase';
 
-interface AdminShellProps {
-  schemaSql: string;
-}
-
-export function AdminShell({ schemaSql }: AdminShellProps) {
+export function AdminShell() {
   const [authLoading, setAuthLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [requiresEmail, setRequiresEmail] = useState(true);
   const [backend, setBackend] = useState<'supabase' | 'local'>('local');
 
   // Session Bearer token kept strictly in React memory (never localStorage)
   const [token, setToken] = useState<string | null>(null);
+  const [adminEmail, setAdminEmail] = useState('');
+  const [emailInput, setEmailInput] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -58,10 +60,12 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
         if (!res.ok) return;
         const data = (await res.json()) as {
           needsSetup: boolean;
+          requiresEmail: boolean;
           backend: 'supabase' | 'local';
         };
         if (active) {
           setNeedsSetup(data.needsSetup);
+          setRequiresEmail(data.requiresEmail);
           setBackend(data.backend);
         }
       } finally {
@@ -98,7 +102,12 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
     setAuthError(null);
+
     if (needsSetup) {
+      if (!emailInput.trim()) {
+        setAuthError('Please enter an admin email address.');
+        return;
+      }
       if (password.length < 8) {
         setAuthError('Password must be at least 8 characters.');
         return;
@@ -115,14 +124,23 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({
+          email: emailInput.trim(),
+          password,
+        }),
       });
-      const data = (await res.json()) as { token?: string; error?: string };
+      const data = (await res.json()) as {
+        token?: string;
+        adminEmail?: string;
+        error?: string;
+      };
       if (!res.ok || !data.token) {
         setAuthError(data.error ?? 'Authentication failed.');
         return;
       }
       setNeedsSetup(false);
+      setRequiresEmail(Boolean(emailInput.trim()));
+      setAdminEmail(data.adminEmail ?? (emailInput.trim() || 'Admin'));
       setPassword('');
       setConfirmPassword('');
       setToken(data.token);
@@ -170,27 +188,27 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
     return (
       <div className="max-w-[440px] mx-auto px-4 py-24 text-center text-[#555]">
         <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#b87b07]" />
-        Loading Admin Studio...
+        Loading Admin Login...
       </div>
     );
   }
 
-  // Login or First-Run Setup Gate
+  // Strictly gated Admin Login / First-Run Setup Screen
   if (!token) {
     return (
-      <div className="max-w-[440px] mx-auto px-4 py-16">
+      <div className="max-w-[440px] mx-auto px-4 py-14 sm:py-20">
         <div className="bg-white border border-[#e2e2e2] rounded-[4px] p-6 sm:p-7 shadow-sm">
           <div className="w-11 h-11 rounded-md bg-[#303030] text-white flex items-center justify-center mb-4">
             <Lock className="w-5 h-5" />
           </div>
 
           <h1 className="text-[22px] font-bold text-[#1a1a1a] mb-1">
-            {needsSetup ? 'Set Up Admin Password' : 'Admin Studio Sign In'}
+            {needsSetup ? 'Create Admin Account' : 'Admin Login'}
           </h1>
           <p className="text-[13.5px] text-[#555555] mb-5 leading-relaxed">
             {needsSetup
-              ? 'Create your first admin password to unlock the video upload panel. You can override this anytime with ADMIN_PASSCODE in Secrets.'
-              : 'Sign in to upload new videos, manage regional pages, and configure Supabase storage.'}
+              ? 'Only authenticated administrators can access the upload panel and Supabase schema. Set your admin email and password to get started.'
+              : 'Sign in with your administrator credentials to access video uploads, catalog management, and Supabase diagnostics.'}
           </p>
 
           {authError && (
@@ -200,12 +218,33 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
           )}
 
           <form onSubmit={(e) => void handleAuthSubmit(e)} className="space-y-4">
+            {(needsSetup || requiresEmail) && (
+              <div>
+                <label
+                  htmlFor="admin-email"
+                  className="block text-[13px] font-semibold text-[#1a1a1a] mb-1.5"
+                >
+                  Admin email
+                </label>
+                <input
+                  id="admin-email"
+                  type="email"
+                  required
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="admin@yourdomain.com"
+                  autoComplete="email"
+                  className="w-full h-[40px] px-3 text-[14px] border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
+                />
+              </div>
+            )}
+
             <div>
               <label
                 htmlFor="admin-password"
                 className="block text-[13px] font-semibold text-[#1a1a1a] mb-1.5"
               >
-                {needsSetup ? 'New admin password (min. 8 chars)' : 'Admin password'}
+                {needsSetup ? 'Admin password (min. 8 characters)' : 'Admin password'}
               </label>
               <input
                 id="admin-password"
@@ -246,8 +285,8 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
               {authBusy
                 ? 'Please wait...'
                 : needsSetup
-                  ? 'Save password & enter studio'
-                  : 'Sign in'}
+                  ? 'Create account & enter panel'
+                  : 'Sign in as Admin'}
             </button>
           </form>
 
@@ -267,9 +306,10 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
 
   const tabs: Array<{ key: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
     { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { key: 'import', label: 'Import Embed', icon: Link2 },
     { key: 'upload', label: editingVideo ? 'Edit Video' : 'Upload Video', icon: UploadCloud },
     { key: 'videos', label: 'Manage Videos', icon: Film },
-    { key: 'supabase', label: 'Supabase Setup', icon: Database },
+    { key: 'supabase', label: 'Supabase & SQL', icon: Database },
   ];
 
   return (
@@ -277,11 +317,17 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
       {/* Header row */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 mb-5 border-b border-[#e5e5e5]">
         <div>
-          <h1 className="text-[24px] font-bold tracking-tight text-[#1a1a1a]">
-            Video Admin Studio
-          </h1>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-[24px] font-bold tracking-tight text-[#1a1a1a]">
+              Video Admin Studio
+            </h1>
+            <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#4c9a2a]">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {adminEmail}
+            </span>
+          </div>
           <p className="text-[13px] text-[#666666] mt-0.5">
-            Upload videos, assign Sri Lanka &amp; India pages, and manage your catalog.
+            Upload videos, assign Sri Lanka &amp; India pages, verify Supabase connection, and download schema.sql.
           </p>
         </div>
 
@@ -359,7 +405,6 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
       {/* Tab Content */}
       {tab === 'overview' && (
         <div className="space-y-6">
-          {/* KPI Row */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white border border-[#e5e5e5] rounded-[4px] p-4">
               <p className="text-[12.5px] text-[#666] mb-1">Total Videos</p>
@@ -397,7 +442,6 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
             </div>
           </div>
 
-          {/* Breakdown & Recent */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-5 bg-white border border-[#e5e5e5] rounded-[4px] p-5">
               <h2 className="text-[15px] font-bold text-[#1a1a1a] mb-4">
@@ -509,6 +553,18 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
         />
       )}
 
+      {tab === 'import' && (
+        <EmbedImportPanel
+          token={token}
+          onUnauthorized={() => setToken(null)}
+          onSuccess={async (video) => {
+            await fetchVideos(token);
+            setTab('videos');
+            notify(`Imported "${video.title}" successfully.`);
+          }}
+        />
+      )}
+
       {tab === 'videos' && (
         <VideosManagerTable
           videos={videos}
@@ -524,7 +580,11 @@ export function AdminShell({ schemaSql }: AdminShellProps) {
       )}
 
       {tab === 'supabase' && (
-        <SupabaseSetupPanel schemaSql={schemaSql} backend={backend} />
+        <SupabaseSetupPanel
+          token={token}
+          backend={backend}
+          onUnauthorized={() => setToken(null)}
+        />
       )}
     </div>
   );

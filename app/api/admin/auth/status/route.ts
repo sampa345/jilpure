@@ -9,6 +9,7 @@ export async function GET() {
   return NextResponse.json({
     needsSetup: status.needsSetup,
     usesEnvPasscode: status.usesEnvPasscode,
+    requiresEmail: status.requiresEmail,
     backend: getActiveBackend(),
   });
 }

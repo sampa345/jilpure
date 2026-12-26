@@ -1,17 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import {
-  Play,
-  Pause,
-  Volume2,
-  VolumeX,
-  Maximize2,
-  Minimize2,
-  RotateCcw,
-  RotateCw,
   Eye,
   ThumbsUp,
   ThumbsDown,
@@ -21,7 +12,6 @@ import {
   BookmarkCheck,
   Check,
   Copy,
-  Settings,
 } from 'lucide-react';
 import {
   tagToSlug,
@@ -36,35 +26,17 @@ import {
   type VoteChoice,
 } from '@/lib/storage';
 import { VideoCard } from './video-card';
+import { SmartVideoPlayer } from './player/smart-video-player';
 
 interface VideoWatchClientProps {
   video: VideoItem;
   relatedVideos: VideoItem[];
 }
 
-function formatSeconds(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const mins = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-}
-
 export function VideoWatchClient({
   video,
   relatedVideos,
 }: VideoWatchClientProps) {
-  const playerContainerRef = useRef<HTMLDivElement>(null);
-
-  // Playback state (simulated crisp HD stream player)
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [volume, setVolume] = useState(0.8);
-  const [isMuted, setIsMuted] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [quality, setQuality] = useState<'1080p HD' | '720p' | '480p'>('1080p HD');
-  const [speed, setSpeed] = useState(1);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-
   // Engagement state synced with localStorage via useSyncExternalStore
   const [shareOpen, setShareOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -96,62 +68,6 @@ export function VideoWatchClient({
     window.dispatchEvent(new Event('vidnest-storage'));
   }, [video.id]);
 
-  // Playback timer
-  useEffect(() => {
-    if (!isPlaying) return;
-    const interval = window.setInterval(() => {
-      setCurrentTime((prev) => {
-        const next = prev + 0.25 * speed;
-        if (next >= video.durationSeconds) {
-          setIsPlaying(false);
-          return video.durationSeconds;
-        }
-        return next;
-      });
-    }, 250);
-    return () => window.clearInterval(interval);
-  }, [isPlaying, speed, video.durationSeconds]);
-
-  // Keyboard shortcuts
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-        return;
-      }
-      if (e.key === ' ' || e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setIsPlaying((p) => !p);
-      } else if (e.key.toLowerCase() === 'm') {
-        setIsMuted((m) => !m);
-      } else if (e.key === 'ArrowRight') {
-        setCurrentTime((t) => Math.min(video.durationSeconds, t + 10));
-      } else if (e.key === 'ArrowLeft') {
-        setCurrentTime((t) => Math.max(0, t - 10));
-      }
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [video.durationSeconds]);
-
-  useEffect(() => {
-    function onFsChange() {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    }
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
-
-  function handleToggleFullscreen() {
-    const el = playerContainerRef.current;
-    if (!el) return;
-    if (!document.fullscreenElement) {
-      el.requestFullscreen?.().catch(() => {});
-    } else {
-      document.exitFullscreen?.().catch(() => {});
-    }
-  }
-
   function handleVote(choice: 'like' | 'dislike') {
     const next: VoteChoice = vote === choice ? null : choice;
     setVideoVote(video.id, next);
@@ -177,10 +93,6 @@ export function VideoWatchClient({
   const dislikesCount = video.dislikes + (vote === 'dislike' ? 1 : 0);
   const totalVotes = likesCount + dislikesCount;
   const likeRatio = totalVotes > 0 ? Math.round((likesCount / totalVotes) * 100) : 50;
-  const progressPct =
-    video.durationSeconds > 0
-      ? Math.min(100, (currentTime / video.durationSeconds) * 100)
-      : 0;
 
   // Split description safely to render the amber highlighted phrase as a category link
   const descParts =
@@ -194,241 +106,13 @@ export function VideoWatchClient({
     <div className="max-w-[1440px] mx-auto px-4 lg:px-6 pt-4 pb-8">
       {/* Main Video Player Column (matching spacious 76-80% width in reference) */}
       <div className="max-w-[980px]">
-        {/* Interactive Player Container */}
-        {video.videoUrl ? (
-          <div
-            ref={playerContainerRef}
-            className="relative aspect-video w-full bg-black overflow-hidden rounded-[2px]"
-          >
-            <video
-              src={video.videoUrl}
-              poster={video.thumbnail}
-              controls
-              playsInline
-              className="w-full h-full object-contain bg-black"
-            />
-          </div>
-        ) : (
-        <div
-          ref={playerContainerRef}
-          className="relative aspect-video w-full bg-black overflow-hidden rounded-[2px] group select-none"
-        >
-          {/* Visual Poster / Animated Playing Frame */}
-          <Image
-            src={video.thumbnail}
-            alt={video.title}
-            fill
-            priority
-            sizes="(max-width: 1024px) 100vw, 980px"
-            referrerPolicy="no-referrer"
-            className={`object-cover transition-transform duration-[4000ms] ease-linear ${
-              isPlaying ? 'scale-105' : 'scale-100'
-            }`}
-            style={{ objectPosition: video.cropPosition }}
-          />
-
-          {/* Subtle gradient scrim for control legibility */}
-          <div
-            className={`absolute inset-0 transition-opacity duration-200 pointer-events-none ${
-              isPlaying
-                ? 'bg-gradient-to-t from-black/75 via-transparent to-black/20 opacity-0 group-hover:opacity-100'
-                : 'bg-black/25 opacity-100'
-            }`}
-          />
-
-          {/* Top-left quality pill inside player */}
-          <div className="absolute top-3 left-3 px-2 py-0.5 text-[11px] font-semibold text-white bg-black/60 rounded-[2px] pointer-events-none">
-            {quality}
-          </div>
-
-          {/* Center Large Play Button (matches reference centered circular button) */}
-          {!isPlaying && (
-            <button
-              type="button"
-              onClick={() => {
-                if (currentTime >= video.durationSeconds) setCurrentTime(0);
-                setIsPlaying(true);
-              }}
-              aria-label="Play video"
-              className="absolute inset-0 m-auto w-[72px] h-[72px] rounded-full bg-[#b87b07]/95 hover:bg-[#966305] border-4 border-white shadow-xl flex items-center justify-center transition-transform duration-150 hover:scale-105 cursor-pointer"
-            >
-              <Play className="w-8 h-8 text-white fill-white ml-1" />
-            </button>
-          )}
-
-          {/* Click canvas to toggle play/pause when playing */}
-          {isPlaying && (
-            <button
-              type="button"
-              onClick={() => setIsPlaying(false)}
-              aria-label="Pause video"
-              className="absolute inset-0 w-full h-full cursor-pointer"
-            />
-          )}
-
-          {/* Bottom Control Bar */}
-          <div
-            className={`absolute bottom-0 inset-x-0 px-3 pb-2.5 pt-6 bg-gradient-to-t from-black/85 to-transparent transition-opacity duration-200 ${
-              isPlaying ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
-            }`}
-          >
-            {/* Scrubber */}
-            <div className="relative flex items-center h-3 mb-1.5">
-              <input
-                type="range"
-                min={0}
-                max={video.durationSeconds}
-                step={1}
-                value={currentTime}
-                onChange={(e) => setCurrentTime(Number(e.target.value))}
-                aria-label="Seek video timeline"
-                className="w-full h-1.5 accent-[#b87b07] cursor-pointer"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3 text-white text-[12px]">
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsPlaying((p) => !p)}
-                  aria-label={isPlaying ? 'Pause' : 'Play'}
-                  className="hover:text-[#f5c056] transition-colors cursor-pointer"
-                >
-                  {isPlaying ? (
-                    <Pause className="w-4 h-4 fill-current" />
-                  ) : (
-                    <Play className="w-4 h-4 fill-current" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setCurrentTime((t) => Math.max(0, t - 10))}
-                  aria-label="Rewind 10 seconds"
-                  className="hover:text-[#f5c056] transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCurrentTime((t) => Math.min(video.durationSeconds, t + 10))
-                  }
-                  aria-label="Forward 10 seconds"
-                  className="hover:text-[#f5c056] transition-colors cursor-pointer"
-                >
-                  <RotateCw className="w-4 h-4" />
-                </button>
-
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setIsMuted((m) => !m)}
-                    aria-label={isMuted ? 'Unmute' : 'Mute'}
-                    className="hover:text-[#f5c056] transition-colors cursor-pointer"
-                  >
-                    {isMuted || volume === 0 ? (
-                      <VolumeX className="w-4 h-4" />
-                    ) : (
-                      <Volume2 className="w-4 h-4" />
-                    )}
-                  </button>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={isMuted ? 0 : volume}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setVolume(val);
-                      setIsMuted(val === 0);
-                    }}
-                    aria-label="Volume"
-                    className="hidden sm:block w-16 h-1 accent-[#b87b07] cursor-pointer"
-                  />
-                </div>
-
-                <span className="tabular-nums text-[12px] text-white/90 ml-1">
-                  {formatSeconds(currentTime)} / {video.duration}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2.5 relative">
-                <span className="hidden sm:inline text-[11px] text-white/75 tabular-nums">
-                  {Math.round(progressPct)}%
-                </span>
-
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen((o) => !o)}
-                  aria-label="Playback settings"
-                  className="hover:text-[#f5c056] transition-colors cursor-pointer"
-                >
-                  <Settings className="w-4 h-4" />
-                </button>
-
-                {settingsOpen && (
-                  <div className="absolute right-8 bottom-8 w-44 bg-[#1f1f1f]/95 border border-[#444] rounded-[4px] p-2.5 text-[12px] shadow-xl z-20 space-y-2.5">
-                    <div>
-                      <p className="text-[#a3a3a3] text-[11px] mb-1">Quality</p>
-                      <div className="flex gap-1">
-                        {(['1080p HD', '720p', '480p'] as const).map((q) => (
-                          <button
-                            key={q}
-                            type="button"
-                            onClick={() => setQuality(q)}
-                            className={`px-1.5 py-0.5 rounded-[2px] text-[11px] cursor-pointer ${
-                              quality === q
-                                ? 'bg-[#b87b07] text-white'
-                                : 'bg-[#333] text-[#ddd] hover:bg-[#444]'
-                            }`}
-                          >
-                            {q.replace(' HD', '')}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div>
-                      <p className="text-[#a3a3a3] text-[11px] mb-1">Speed</p>
-                      <div className="flex gap-1 flex-wrap">
-                        {[0.75, 1, 1.25, 1.5, 2].map((sp) => (
-                          <button
-                            key={sp}
-                            type="button"
-                            onClick={() => setSpeed(sp)}
-                            className={`px-1.5 py-0.5 rounded-[2px] text-[11px] cursor-pointer ${
-                              speed === sp
-                                ? 'bg-[#b87b07] text-white'
-                                : 'bg-[#333] text-[#ddd] hover:bg-[#444]'
-                            }`}
-                          >
-                            {sp}x
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleToggleFullscreen}
-                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                  className="hover:text-[#f5c056] transition-colors cursor-pointer"
-                >
-                  {isFullscreen ? (
-                    <Minimize2 className="w-4 h-4" />
-                  ) : (
-                    <Maximize2 className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-        )}
+        {/* Reusable Smart Player (Video.js 10 for MP4/HLS, responsive iframe for third-party embeds) */}
+        <SmartVideoPlayer
+          src={video.videoUrl}
+          poster={video.thumbnail}
+          title={video.title}
+          subtitles={video.subtitles}
+        />
 
         {/* Video Title & Views Block */}
         <div className="bg-[#f7f7f7] px-4 py-3.5 border-b border-[#e5e5e5]">

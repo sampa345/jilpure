@@ -26,11 +26,32 @@ create table if not exists public.videos (
   status text not null default 'published' check (status in ('published', 'draft')),
   thumbnail_url text not null,
   video_url text,
+  embed_url text,
+  provider text,
+  duration_formatted text,
+  metadata_status text not null default 'manual' check (metadata_status in ('complete', 'partial', 'manual', 'failed')),
   crop_position text not null default 'center center',
   published_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Non-destructive migrations for existing databases (preserves all existing records)
+alter table public.videos add column if not exists embed_url text;
+alter table public.videos add column if not exists provider text;
+alter table public.videos add column if not exists duration_formatted text;
+alter table public.videos add column if not exists metadata_status text not null default 'manual';
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'videos_metadata_status_check'
+  ) then
+    alter table public.videos
+      add constraint videos_metadata_status_check
+      check (metadata_status in ('complete', 'partial', 'manual', 'failed'));
+  end if;
+end $$;
 
 create index if not exists idx_videos_status_published
   on public.videos (status, published_at desc);

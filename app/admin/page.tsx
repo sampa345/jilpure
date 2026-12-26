@@ -1,14 +1,13 @@
 import type { Metadata } from 'next';
 import { AdminShell } from '@/components/admin/admin-shell';
-import { SUPABASE_SCHEMA_SQL } from '@/lib/supabase-schema.ts';
 
 export const metadata: Metadata = {
-  title: 'Admin Studio — VidNest',
-  description: 'Upload and manage HD videos, categories, and Supabase storage.',
+  title: 'Admin Login — VidNest',
+  description: 'Sign in as administrator to upload and manage videos on VidNest.',
 };
 
 export const dynamic = 'force-dynamic';
 
 export default function AdminPage() {
-  return <AdminShell schemaSql={SUPABASE_SCHEMA_SQL} />;
+  return <AdminShell />;
 }

@@ -7,11 +7,11 @@ const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 const PBKDF2_ITERATIONS = 100_000;
 
 interface StoredAuthRecord {
+  email: string;
   saltHex: string;
   hashHex: string;
 }
 
-// In-memory state on globalThis (works identically in Node.js and Cloudflare Workers isolates)
 const globalStore = globalThis as typeof globalThis & {
   __vidnestAdminAuth?: StoredAuthRecord | null;
   __vidnestEphemeralSecret?: string;
@@ -77,6 +77,11 @@ function getEnvPasscode(): string | null {
   return code && code.length > 0 ? code : null;
 }
 
+function getEnvAdminEmail(): string | null {
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  return email && email.length > 0 ? email : null;
+}
+
 async function derivePbkdf2Hex(password: string, salt: Uint8Array): Promise<string> {
   const keyMaterial = await globalThis.crypto.subtle.importKey(
     'raw',
@@ -113,52 +118,92 @@ async function hmacSign(message: string, secret: string): Promise<Uint8Array> {
 export async function getAuthStatus(): Promise<{
   needsSetup: boolean;
   usesEnvPasscode: boolean;
+  requiresEmail: boolean;
 }> {
-  if (getEnvPasscode()) {
-    return { needsSetup: false, usesEnvPasscode: true };
+  const envPass = getEnvPasscode();
+  const envEmail = getEnvAdminEmail();
+  if (envPass) {
+    return {
+      needsSetup: false,
+      usesEnvPasscode: true,
+      requiresEmail: Boolean(envEmail),
+    };
   }
-  return { needsSetup: !globalStore.__vidnestAdminAuth, usesEnvPasscode: false };
+  const stored = globalStore.__vidnestAdminAuth;
+  return {
+    needsSetup: !stored,
+    usesEnvPasscode: false,
+    requiresEmail: Boolean(stored?.email),
+  };
 }
 
-export async function setupInitialAdminPassword(
+export async function setupInitialAdminCredentials(
+  email: string,
   password: string
 ): Promise<{ ok: boolean; error?: string }> {
   if (getEnvPasscode()) {
     return {
       ok: false,
-      error: 'Admin passcode is already managed via environment configuration.',
+      error: 'Admin credentials are already managed via environment configuration.',
     };
   }
   if (globalStore.__vidnestAdminAuth) {
-    return { ok: false, error: 'Admin password has already been configured.' };
+    return { ok: false, error: 'Admin account has already been configured.' };
   }
   const salt = new Uint8Array(16);
   globalThis.crypto.getRandomValues(salt);
   const hashHex = await derivePbkdf2Hex(password, salt);
   globalStore.__vidnestAdminAuth = {
+    email: email.trim().toLowerCase(),
     saltHex: bytesToHex(salt),
     hashHex,
   };
   return { ok: true };
 }
 
-export async function verifyAdminPassword(password: string): Promise<boolean> {
+export async function verifyAdminCredentials(
+  email: string,
+  password: string
+): Promise<boolean> {
+  const normalizedEmail = email.trim().toLowerCase();
   const envPass = getEnvPasscode();
+  const envEmail = getEnvAdminEmail();
+
   if (envPass) {
-    return timingSafeEqual(textEncoder.encode(password), textEncoder.encode(envPass));
+    const passOk = timingSafeEqual(
+      textEncoder.encode(password),
+      textEncoder.encode(envPass)
+    );
+    if (!envEmail) return passOk;
+    const emailOk = timingSafeEqual(
+      textEncoder.encode(normalizedEmail),
+      textEncoder.encode(envEmail)
+    );
+    return passOk && emailOk;
   }
+
   const stored = globalStore.__vidnestAdminAuth;
   if (!stored) return false;
+  const emailOk = timingSafeEqual(
+    textEncoder.encode(normalizedEmail),
+    textEncoder.encode(stored.email)
+  );
   const computedHex = await derivePbkdf2Hex(password, hexToBytes(stored.saltHex));
-  return timingSafeEqual(hexToBytes(computedHex), hexToBytes(stored.hashHex));
+  const passOk = timingSafeEqual(hexToBytes(computedHex), hexToBytes(stored.hashHex));
+  return emailOk && passOk;
 }
 
-export async function createAdminToken(): Promise<{ token: string; expiresAt: number }> {
+export async function createAdminToken(
+  email: string
+): Promise<{ token: string; expiresAt: number; adminEmail: string }> {
   const now = Math.floor(Date.now() / 1000);
   const exp = now + SESSION_TTL_SECONDS;
-  const payload = toBase64Url(textEncoder.encode(JSON.stringify({ role: 'admin', iat: now, exp })));
+  const adminEmail = email.trim().toLowerCase() || 'admin';
+  const payload = toBase64Url(
+    textEncoder.encode(JSON.stringify({ role: 'admin', email: adminEmail, iat: now, exp }))
+  );
   const sig = toBase64Url(await hmacSign(payload, getSigningSecret()));
-  return { token: `${payload}.${sig}`, expiresAt: exp * 1000 };
+  return { token: `${payload}.${sig}`, expiresAt: exp * 1000, adminEmail };
 }
 
 export async function verifyAdminToken(token: string): Promise<boolean> {

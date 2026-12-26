@@ -1,6 +1,10 @@
 import { VIDEOS, formatViews, type VideoItem } from './videos.ts';
 import { getSupabaseAdmin, isSupabaseConfigured } from './supabase-admin.ts';
 import {
+  formatDurationSeconds,
+  type MetadataStatus,
+} from './metadata/types.ts';
+import {
   parseDurationToSeconds,
   toSlug,
   type CreateVideoInput,
@@ -35,6 +39,10 @@ interface SupabaseVideoRow {
   status: 'published' | 'draft';
   thumbnail_url: string;
   video_url: string | null;
+  embed_url?: string | null;
+  provider?: string | null;
+  duration_formatted?: string | null;
+  metadata_status?: MetadataStatus | null;
   crop_position: string;
   published_at: string;
 }
@@ -73,8 +81,9 @@ function rowToVideoItem(row: SupabaseVideoRow): VideoItem {
     tags: Array.isArray(row.tags) ? row.tags : [],
     creator: row.creator,
     creatorSlug: row.creator_slug,
-    duration: row.duration,
+    duration: row.duration_formatted || row.duration,
     durationSeconds: row.duration_seconds,
+    durationFormatted: row.duration_formatted || row.duration,
     views: row.views,
     viewsLabel: formatViews(row.views),
     likes: row.likes,
@@ -88,7 +97,10 @@ function rowToVideoItem(row: SupabaseVideoRow): VideoItem {
     beingWatched: row.being_watched,
     trending: row.trending,
     region: row.region ?? undefined,
-    videoUrl: row.video_url ?? undefined,
+    videoUrl: row.video_url ?? row.embed_url ?? undefined,
+    embedUrl: row.embed_url ?? undefined,
+    provider: row.provider ?? undefined,
+    metadataStatus: row.metadata_status ?? undefined,
     status: row.status,
   };
 }
@@ -155,42 +167,69 @@ export async function getVideoBySlugFromStore(slug: string): Promise<VideoItem |
 
 export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
   const baseSlug = toSlug(input.slug || input.title) || `video-${Date.now()}`;
-  const durationSeconds = parseDurationToSeconds(input.duration);
+  const durationSeconds =
+    input.durationSeconds !== undefined
+      ? Math.max(0, Math.round(input.durationSeconds))
+      : parseDurationToSeconds(input.duration);
+  const durationFormatted =
+    input.durationFormatted || formatDurationSeconds(durationSeconds);
+  const effectiveVideoUrl = input.videoUrl || input.embedUrl || undefined;
   const categorySlug = toSlug(input.category);
   const creatorSlug = toSlug(input.creator);
   const supabase = getSupabaseAdmin();
 
   if (supabase) {
     const uniqueSlug = `${baseSlug}-${randomShortHex()}`;
-    const { data, error } = await supabase
+    const baseInsert = {
+      slug: uniqueSlug,
+      title: input.title,
+      description: input.description,
+      highlight_phrase: input.highlightPhrase,
+      category: input.category,
+      category_slug: categorySlug,
+      tags: input.tags,
+      creator: input.creator,
+      creator_slug: creatorSlug,
+      duration: durationFormatted,
+      duration_seconds: durationSeconds,
+      views: 0,
+      likes: 0,
+      dislikes: 0,
+      is_hd: input.isHD,
+      being_watched: input.beingWatched,
+      trending: input.trending,
+      region: input.region ?? null,
+      status: input.status,
+      thumbnail_url: input.thumbnail,
+      video_url: effectiveVideoUrl ?? null,
+      crop_position: input.cropPosition,
+      published_at: new Date().toISOString(),
+    };
+
+    const fullInsert = {
+      ...baseInsert,
+      embed_url: input.embedUrl || null,
+      provider: input.provider || null,
+      duration_formatted: durationFormatted,
+      metadata_status: input.metadataStatus ?? (input.embedUrl ? 'manual' : 'manual'),
+    };
+
+    let { data, error } = await supabase
       .from('videos')
-      .insert({
-        slug: uniqueSlug,
-        title: input.title,
-        description: input.description,
-        highlight_phrase: input.highlightPhrase,
-        category: input.category,
-        category_slug: categorySlug,
-        tags: input.tags,
-        creator: input.creator,
-        creator_slug: creatorSlug,
-        duration: input.duration,
-        duration_seconds: durationSeconds,
-        views: 0,
-        likes: 0,
-        dislikes: 0,
-        is_hd: input.isHD,
-        being_watched: input.beingWatched,
-        trending: input.trending,
-        region: input.region ?? null,
-        status: input.status,
-        thumbnail_url: input.thumbnail,
-        video_url: input.videoUrl || null,
-        crop_position: input.cropPosition,
-        published_at: new Date().toISOString(),
-      })
+      .insert(fullInsert)
       .select('*')
       .single();
+
+    // Graceful fallback if existing Supabase table hasn't added the new metadata columns yet
+    if (error && error.message && /embed_url|provider|duration_formatted|metadata_status/i.test(error.message)) {
+      const retry = await supabase
+        .from('videos')
+        .insert(baseInsert)
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       console.error('Supabase createVideo error:', error);
@@ -214,8 +253,9 @@ export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
     tags: input.tags,
     creator: input.creator,
     creatorSlug,
-    duration: input.duration,
+    duration: durationFormatted,
     durationSeconds,
+    durationFormatted,
     views: 0,
     viewsLabel: '0',
     likes: 0,
@@ -229,7 +269,10 @@ export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
     beingWatched: input.beingWatched,
     trending: input.trending,
     region: input.region ?? undefined,
-    videoUrl: input.videoUrl || undefined,
+    videoUrl: effectiveVideoUrl,
+    embedUrl: input.embedUrl || undefined,
+    provider: input.provider || undefined,
+    metadataStatus: input.metadataStatus ?? 'manual',
     status: input.status,
   };
   globalStore.__vidnestLocalVideos = [newItem, ...local];
@@ -253,13 +296,23 @@ export async function updateVideo(id: string, input: UpdateVideoInput): Promise<
       patch.creator = input.creator;
       patch.creator_slug = toSlug(input.creator);
     }
-    if (input.duration !== undefined) {
-      patch.duration = input.duration;
-      patch.duration_seconds = parseDurationToSeconds(input.duration);
+    if (input.duration !== undefined || input.durationSeconds !== undefined) {
+      const nextSeconds =
+        input.durationSeconds !== undefined
+          ? Math.max(0, Math.round(input.durationSeconds))
+          : parseDurationToSeconds(input.duration ?? '00:00');
+      const nextFormatted =
+        input.durationFormatted || formatDurationSeconds(nextSeconds);
+      patch.duration = nextFormatted;
+      patch.duration_seconds = nextSeconds;
+      patch.duration_formatted = nextFormatted;
     }
     if (input.tags !== undefined) patch.tags = input.tags;
     if (input.thumbnail !== undefined) patch.thumbnail_url = input.thumbnail;
     if (input.videoUrl !== undefined) patch.video_url = input.videoUrl || null;
+    if (input.embedUrl !== undefined) patch.embed_url = input.embedUrl || null;
+    if (input.provider !== undefined) patch.provider = input.provider || null;
+    if (input.metadataStatus !== undefined) patch.metadata_status = input.metadataStatus;
     if (input.region !== undefined) patch.region = input.region ?? null;
     if (input.status !== undefined) patch.status = input.status;
     if (input.isHD !== undefined) patch.is_hd = input.isHD;
@@ -306,12 +359,27 @@ export async function updateVideo(id: string, input: UpdateVideoInput): Promise<
     ...(input.creator !== undefined
       ? { creator: input.creator, creatorSlug: toSlug(input.creator) }
       : {}),
-    ...(input.duration !== undefined
-      ? { duration: input.duration, durationSeconds: parseDurationToSeconds(input.duration) }
+    ...(input.duration !== undefined || input.durationSeconds !== undefined
+      ? (() => {
+          const nextSeconds =
+            input.durationSeconds !== undefined
+              ? Math.max(0, Math.round(input.durationSeconds))
+              : parseDurationToSeconds(input.duration ?? '00:00');
+          const nextFormatted =
+            input.durationFormatted || formatDurationSeconds(nextSeconds);
+          return {
+            duration: nextFormatted,
+            durationSeconds: nextSeconds,
+            durationFormatted: nextFormatted,
+          };
+        })()
       : {}),
     ...(input.tags !== undefined ? { tags: input.tags } : {}),
     ...(input.thumbnail !== undefined ? { thumbnail: input.thumbnail } : {}),
     ...(input.videoUrl !== undefined ? { videoUrl: input.videoUrl || undefined } : {}),
+    ...(input.embedUrl !== undefined ? { embedUrl: input.embedUrl || undefined } : {}),
+    ...(input.provider !== undefined ? { provider: input.provider || undefined } : {}),
+    ...(input.metadataStatus !== undefined ? { metadataStatus: input.metadataStatus } : {}),
     ...(input.region !== undefined ? { region: input.region ?? undefined } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
     ...(input.isHD !== undefined ? { isHD: input.isHD } : {}),
