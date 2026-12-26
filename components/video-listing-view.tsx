@@ -4,6 +4,7 @@ import React, { useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import {
+  getAllTags,
   sortVideos,
   type SortKey,
   type VideoItem,
@@ -43,6 +44,8 @@ export function VideoListingView({
   const [currentPage, setCurrentPage] = useState(1);
   const sectionRef = useRef<HTMLDivElement>(null);
 
+  const topTags = useMemo(() => getAllTags(videos).slice(0, 12), [videos]);
+
   const sorted = useMemo(
     () => sortVideos(videos, activeSort, randomSeed),
     [videos, activeSort, randomSeed]
@@ -74,6 +77,7 @@ export function VideoListingView({
             onSelectSort={handleSortChange}
             activeCategorySlug={activeCategorySlug}
             activeTagSlug={activeTagSlug}
+            tags={topTags}
           />
         )}
 

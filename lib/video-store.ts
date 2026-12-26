@@ -1,4 +1,4 @@
-import { VIDEOS, formatViews, type VideoItem } from './videos.ts';
+import { formatViews, type VideoItem } from './videos.ts';
 import { getSupabaseAdmin, isSupabaseConfigured } from './supabase-admin.ts';
 import {
   formatDurationSeconds,
@@ -107,10 +107,7 @@ function rowToVideoItem(row: SupabaseVideoRow): VideoItem {
 
 function getLocalStore(): VideoItem[] {
   if (!globalStore.__vidnestLocalVideos) {
-    globalStore.__vidnestLocalVideos = VIDEOS.map((v) => ({
-      ...v,
-      status: 'published',
-    }));
+    globalStore.__vidnestLocalVideos = [];
   }
   return globalStore.__vidnestLocalVideos;
 }

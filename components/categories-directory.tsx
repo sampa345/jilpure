@@ -4,9 +4,13 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Search, ChevronRight, FolderOpen } from 'lucide-react';
-import { CATEGORIES, VIDEOS } from '@/lib/videos';
+import { CATEGORIES, type VideoItem } from '@/lib/videos';
 
-export function CategoriesDirectory() {
+interface CategoriesDirectoryProps {
+  videos: VideoItem[];
+}
+
+export function CategoriesDirectory({ videos }: CategoriesDirectoryProps) {
   const [filter, setFilter] = useState('');
 
   const filtered = useMemo(() => {
@@ -58,7 +62,7 @@ export function CategoriesDirectory() {
       {filtered.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
           {filtered.map((cat) => {
-            const actualCount = VIDEOS.filter(
+            const actualCount = videos.filter(
               (v) => v.categorySlug === cat.slug
             ).length;
             return (
@@ -82,7 +86,7 @@ export function CategoriesDirectory() {
                       {cat.name}
                     </h2>
                     <span className="text-[11.5px] font-semibold bg-black/65 px-2 py-0.5 rounded-[2px] tabular-nums shrink-0">
-                      {actualCount > 0 ? actualCount : cat.count}
+                      {actualCount}
                     </span>
                   </div>
                 </div>

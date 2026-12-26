@@ -5,11 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Search, ChevronRight } from 'lucide-react';
 import {
-  VIDEOS,
   CATEGORIES,
   sortVideos,
   getAllTags,
   type SortKey,
+  type VideoItem,
 } from '@/lib/videos';
 import { VideoCard } from './video-card';
 import { SortTabs } from './sort-tabs';
@@ -20,18 +20,21 @@ const PER_PAGE = 20;
 
 interface SearchResultsClientProps {
   initialQuery: string;
+  videos: VideoItem[];
 }
 
-export function SearchResultsClient({ initialQuery }: SearchResultsClientProps) {
+export function SearchResultsClient({ initialQuery, videos }: SearchResultsClientProps) {
   const router = useRouter();
   const [inputQuery, setInputQuery] = useState(initialQuery);
   const [categorySlug, setCategorySlug] = useState('all');
   const [activeSort, setActiveSort] = useState<SortKey>('most-viewed');
   const [currentPage, setCurrentPage] = useState(1);
 
+  const popularTags = useMemo(() => getAllTags(videos).slice(0, 12), [videos]);
+
   const results = useMemo(() => {
     const q = initialQuery.trim().toLowerCase();
-    const filtered = VIDEOS.filter((v) => {
+    const filtered = videos.filter((v) => {
       const catMatch =
         categorySlug === 'all' || v.categorySlug === categorySlug;
       if (!catMatch) return false;
@@ -45,7 +48,7 @@ export function SearchResultsClient({ initialQuery }: SearchResultsClientProps) 
       );
     });
     return sortVideos(filtered, activeSort, 3);
-  }, [initialQuery, categorySlug, activeSort]);
+  }, [videos, initialQuery, categorySlug, activeSort]);
 
   const totalPages = Math.ceil(results.length / PER_PAGE);
   const visible = results.slice(
@@ -68,6 +71,7 @@ export function SearchResultsClient({ initialQuery }: SearchResultsClientProps) 
             setActiveSort(s);
             setCurrentPage(1);
           }}
+          tags={popularTags}
         />
 
         <div className="flex-1 min-w-0">
@@ -162,15 +166,18 @@ export function SearchResultsClient({ initialQuery }: SearchResultsClientProps) 
           ) : (
             <div className="bg-[#f7f7f7] border border-[#e8e8e8] rounded-[4px] py-12 px-6 text-center">
               <p className="text-[16px] font-bold text-[#1a1a1a] mb-2">
-                No videos matched &ldquo;{initialQuery}&rdquo;
+                {initialQuery
+                  ? `No videos matched "${initialQuery}"`
+                  : 'No videos published yet'}
               </p>
               <p className="text-[13.5px] text-[#666666] mb-5">
-                Try a broader keyword or explore one of these popular tags:
+                {popularTags.length > 0
+                  ? 'Try a broader keyword or explore one of these popular tags:'
+                  : 'Videos published in the Admin Panel will appear here.'}
               </p>
-              <div className="flex flex-wrap justify-center gap-2">
-                {getAllTags()
-                  .slice(0, 8)
-                  .map((t) => (
+              {popularTags.length > 0 ? (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {popularTags.slice(0, 8).map((t) => (
                     <Link
                       key={t.slug}
                       href={`/tags/${t.slug}`}
@@ -179,7 +186,15 @@ export function SearchResultsClient({ initialQuery }: SearchResultsClientProps) 
                       {t.name}
                     </Link>
                   ))}
-              </div>
+                </div>
+              ) : (
+                <Link
+                  href="/"
+                  className="inline-flex items-center px-5 py-2 text-[13px] font-semibold bg-[#b87b07] hover:bg-[#966305] text-white rounded-[3px] transition-colors"
+                >
+                  Back to Home
+                </Link>
+              )}
             </div>
           )}
         </div>

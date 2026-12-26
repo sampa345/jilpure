@@ -3,7 +3,7 @@
 import React, { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { ChevronRight, Bookmark, History, Trash2 } from 'lucide-react';
-import { VIDEOS } from '@/lib/videos';
+import type { VideoItem } from '@/lib/videos';
 import {
   getSavedVideoIds,
   getWatchHistoryIds,
@@ -56,7 +56,11 @@ function useIsHydrated(): boolean {
   );
 }
 
-export function SavedLibraryClient() {
+interface SavedLibraryClientProps {
+  videos: VideoItem[];
+}
+
+export function SavedLibraryClient({ videos }: SavedLibraryClientProps) {
   const [tab, setTab] = useState<'saved' | 'history'>('saved');
   const hydrated = useIsHydrated();
   const savedIds = useSyncExternalStore(
@@ -71,11 +75,11 @@ export function SavedLibraryClient() {
   );
 
   const savedVideos = savedIds
-    .map((id) => VIDEOS.find((v) => v.id === id))
+    .map((id) => videos.find((v) => v.id === id))
     .filter((v): v is NonNullable<typeof v> => Boolean(v));
 
   const historyVideos = historyIds
-    .map((id) => VIDEOS.find((v) => v.id === id))
+    .map((id) => videos.find((v) => v.id === id))
     .filter((v): v is NonNullable<typeof v> => Boolean(v));
 
   function handleClearHistory() {

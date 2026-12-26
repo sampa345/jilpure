@@ -3,6 +3,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  onIdTokenChanged,
+  signInWithPopup,
+  signOut,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+import {
   LayoutDashboard,
   UploadCloud,
   Film,
@@ -15,10 +21,14 @@ import {
   ArrowLeft,
   ShieldCheck,
   Link2,
-  Eye,
-  EyeOff,
+  LogIn,
 } from 'lucide-react';
 import type { VideoItem } from '@/lib/videos';
+import {
+  createGoogleProvider,
+  getFirebaseAuth,
+  isFirebaseClientConfigured,
+} from '@/lib/firebase-client';
 import { VideoUploaderForm } from './video-uploader-form';
 import { EmbedImportPanel } from './embed-import-panel';
 import { VideosManagerTable } from './videos-manager-table';
@@ -26,21 +36,41 @@ import { SupabaseSetupPanel } from './supabase-setup-panel';
 
 type AdminTab = 'overview' | 'upload' | 'import' | 'videos' | 'supabase';
 
+function formatFirebaseAuthError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+      return 'Google sign-in popup was closed before finishing. Please try again.';
+    case 'auth/popup-blocked':
+      return 'The sign-in popup was blocked by your browser. Allow popups for this site and try again.';
+    case 'auth/cancelled-popup-request':
+      return 'Sign-in was cancelled. Please click Sign in with Google again.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized in Firebase Authentication. Add your live domain (e.g., your *.workers.dev URL) under Firebase Console → Authentication → Settings → Authorized domains.';
+    case 'auth/network-request-failed':
+      return 'Network error while contacting Firebase Authentication. Check your connection and try again.';
+    case 'auth/operation-not-allowed':
+      return 'Google Sign-In is disabled in this Firebase project. Enable Google under Firebase Console → Authentication → Sign-in method.';
+    default:
+      return error instanceof Error && error.message
+        ? error.message
+        : 'Google sign-in failed. Please try again.';
+  }
+}
+
 export function AdminShell() {
   const [authLoading, setAuthLoading] = useState(true);
-  const [authMode, setAuthMode] = useState<'supabase' | 'local'>('local');
-  const [needsSetup, setNeedsSetup] = useState(false);
-  const [requiresEmail, setRequiresEmail] = useState(true);
   const [hasAdminEmailAllowlist, setHasAdminEmailAllowlist] = useState(false);
   const [backend, setBackend] = useState<'supabase' | 'local'>('local');
 
-  // Session Bearer token kept strictly in React memory (never localStorage)
+  // Firebase ID token kept strictly in React memory (never localStorage/sessionStorage)
   const [token, setToken] = useState<string | null>(null);
   const [adminEmail, setAdminEmail] = useState('');
-  const [emailInput, setEmailInput] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [pendingSignedInEmail, setPendingSignedInEmail] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -57,46 +87,18 @@ export function AdminShell() {
     }, 3800);
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    async function loadStatus() {
-      try {
-        const res = await fetch('/api/admin/auth/status');
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          authMode?: 'supabase' | 'local';
-          needsSetup: boolean;
-          requiresEmail: boolean;
-          hasAdminEmailAllowlist?: boolean;
-          backend: 'supabase' | 'local';
-        };
-        if (active) {
-          setAuthMode(data.authMode ?? 'local');
-          setNeedsSetup(data.needsSetup);
-          setRequiresEmail(data.requiresEmail);
-          setHasAdminEmailAllowlist(Boolean(data.hasAdminEmailAllowlist));
-          setBackend(data.backend);
-        }
-      } finally {
-        if (active) setAuthLoading(false);
-      }
-    }
-    void loadStatus();
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const fetchVideos = useCallback(async (authToken: string) => {
     setLoadingVideos(true);
     try {
       const res = await fetch('/api/admin/videos', {
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      if (res.status === 401) {
+      if (res.status === 401 || res.status === 403) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
         setToken(null);
         setAuthError(
-          'Your admin session could not be verified. Please check your Supabase Auth credentials and try signing in again.'
+          errBody.error ??
+            'Your admin session could not be verified. Please sign in with Google again.'
         );
         return;
       }
@@ -111,73 +113,158 @@ export function AdminShell() {
     }
   }, []);
 
-  async function handleAuthSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setAuthError(null);
+  const verifyFirebaseUser = useCallback(
+    async (user: FirebaseUser, loadList: boolean) => {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/admin/auth/verify', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
 
-    if (needsSetup) {
-      if (!emailInput.trim()) {
-        setAuthError('Please enter an admin email address.');
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        adminEmail?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !data.ok) {
+        setToken(null);
+        setVideos([]);
+        setPendingSignedInEmail(user.email ?? null);
+        setAuthError(
+          data.error ?? 'This Google account is not authorized to access Admin Studio.'
+        );
+        return false;
+      }
+
+      setAuthError(null);
+      setPendingSignedInEmail(null);
+      setAdminEmail(data.adminEmail ?? user.email ?? 'Admin');
+      setToken(idToken);
+      if (loadList) {
+        await fetchVideos(idToken);
+      }
+      return true;
+    },
+    [fetchVideos]
+  );
+
+  useEffect(() => {
+    let active = true;
+    let initialResolved = false;
+
+    const auth = getFirebaseAuth();
+
+    async function loadStatus() {
+      try {
+        const res = await fetch('/api/admin/auth/status');
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          hasAdminEmailAllowlist?: boolean;
+          backend?: 'supabase' | 'local';
+        };
+        if (active) {
+          setHasAdminEmailAllowlist(Boolean(data.hasAdminEmailAllowlist));
+          if (data.backend) setBackend(data.backend);
+        }
+      } catch {
+        // Ignore transient status fetch failure
+      } finally {
+        if (active && !auth) {
+          setAuthError(
+            'Firebase client configuration is missing. Check firebase-applet-config.json.'
+          );
+          setAuthLoading(false);
+        }
+      }
+    }
+
+    void loadStatus();
+
+    if (!auth) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const unsubscribe = onIdTokenChanged(auth, (user) => {
+      if (!active) return;
+
+      if (!user) {
+        setToken(null);
+        setAdminEmail('');
+        setPendingSignedInEmail(null);
+        setVideos([]);
+        if (!initialResolved) {
+          initialResolved = true;
+          setAuthLoading(false);
+        }
         return;
       }
-      if (password.length < 8) {
-        setAuthError('Password must be at least 8 characters.');
-        return;
-      }
-      if (password !== confirmPassword) {
-        setAuthError('Passwords do not match.');
-        return;
-      }
+
+      void (async () => {
+        try {
+          await verifyFirebaseUser(user, !initialResolved);
+        } catch {
+          if (active) {
+            setToken(null);
+            setAuthError('Unable to verify your Google sign-in session. Please try again.');
+          }
+        } finally {
+          if (active && !initialResolved) {
+            initialResolved = true;
+            setAuthLoading(false);
+          }
+        }
+      })();
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [verifyFirebaseUser]);
+
+  async function handleGoogleSignIn() {
+    setAuthError(null);
+    const auth = getFirebaseAuth();
+    if (!auth || !isFirebaseClientConfigured()) {
+      setAuthError('Firebase Authentication is not configured in this build.');
+      return;
     }
 
     setAuthBusy(true);
     try {
-      const endpoint = needsSetup ? '/api/admin/auth/setup' : '/api/admin/auth/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: emailInput.trim(),
-          password,
-        }),
-      });
-      const data = (await res.json()) as {
-        token?: string;
-        adminEmail?: string;
-        authMode?: 'supabase' | 'local';
-        error?: string;
-      };
-      if (!res.ok || !data.token) {
-        setAuthError(data.error ?? 'Authentication failed.');
-        return;
-      }
-      if (data.authMode) setAuthMode(data.authMode);
-      setNeedsSetup(false);
-      setRequiresEmail(data.authMode === 'supabase' || Boolean(emailInput.trim()));
-      setAdminEmail(data.adminEmail ?? (emailInput.trim() || 'Admin'));
-      setPassword('');
-      setConfirmPassword('');
-      setToken(data.token);
-      await fetchVideos(data.token);
-    } catch {
-      setAuthError('Unable to reach server.');
+      const cred = await signInWithPopup(auth, createGoogleProvider());
+      await verifyFirebaseUser(cred.user, true);
+    } catch (error) {
+      setAuthError(formatFirebaseAuthError(error));
     } finally {
       setAuthBusy(false);
     }
   }
 
   async function handleSignOut() {
-    const activeToken = token;
     setToken(null);
+    setAdminEmail('');
+    setPendingSignedInEmail(null);
+    setAuthError(null);
     setVideos([]);
     setEditingVideo(null);
-    if (activeToken) {
-      await fetch('/api/admin/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${activeToken}` },
-      }).catch(() => {});
+
+    const auth = getFirebaseAuth();
+    if (auth) {
+      await signOut(auth).catch(() => {});
     }
+    await fetch('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
   }
+
+  const handleUnauthorized = useCallback(() => {
+    setToken(null);
+    setAuthError(
+      'Your Firebase session expired or is not authorized. Please sign in with Google again.'
+    );
+  }, []);
 
   const stats = useMemo(() => {
     const totalVideos = videos.length;
@@ -220,7 +307,7 @@ export function AdminShell() {
     );
   }
 
-  // Strictly gated Admin Login / First-Run Setup Screen
+  // Strictly gated Admin Login Screen (Firebase Google Sign-In ONLY)
   if (!token) {
     return (
       <div className="max-w-[440px] mx-auto px-4 py-14 sm:py-20">
@@ -230,142 +317,67 @@ export function AdminShell() {
           </div>
 
           <h1 className="text-[22px] font-bold text-[#1a1a1a] mb-1">
-            {needsSetup ? 'Create Admin Account' : 'Admin Login'}
+            Admin Login
           </h1>
-          <p className="text-[13.5px] text-[#555555] mb-5 leading-relaxed">
-            {authMode === 'supabase'
-              ? 'Sign in with your authorized Supabase Authentication email and password to manage videos, metadata imports, and database setup.'
-              : needsSetup
-                ? 'Supabase Auth is not configured yet. Create a temporary preview admin email and password, or add your Supabase credentials in Settings → Secrets.'
-                : 'Sign in with your administrator credentials to access video uploads, catalog management, and Supabase diagnostics.'}
+          <p className="text-[13.5px] text-[#555555] mb-4 leading-relaxed">
+            Sign in with your authorized Google account to manage videos, metadata imports, and Supabase storage settings.
           </p>
-          {authMode === 'supabase' && (
-            <p className="mb-4 inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#2f6e17]">
-              <ShieldCheck className="w-4 h-4 text-[#4c9a2a]" />
-              Secured by Supabase Authentication
-            </p>
-          )}
+
+          <p className="mb-5 inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#2f6e17]">
+            <ShieldCheck className="w-4 h-4 text-[#4c9a2a]" />
+            Secured by Firebase Authentication
+          </p>
 
           {authError && (
-            <div className="mb-4 px-3.5 py-2.5 text-[13px] bg-[#fdf2f2] border border-[#f5c2c2] text-[#9b2c2c] rounded-[3px]">
+            <div className="mb-4 px-3.5 py-2.5 text-[13px] bg-[#fdf2f2] border border-[#f5c2c2] text-[#9b2c2c] rounded-[3px] leading-relaxed">
               {authError}
             </div>
           )}
 
-          <form onSubmit={(e) => void handleAuthSubmit(e)} className="space-y-4">
-            {(needsSetup || authMode === 'supabase' || requiresEmail) && (
-              <div>
-                <label
-                  htmlFor="admin-email"
-                  className="block text-[13px] font-semibold text-[#1a1a1a] mb-1.5"
-                >
-                  Admin email
-                </label>
-                <input
-                  id="admin-email"
-                  type="email"
-                  inputMode="email"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  required
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="yourname@gmail.com"
-                  autoComplete="email"
-                  className="w-full h-[40px] px-3 text-[14px] border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
-                />
-              </div>
-            )}
-
-            <div>
-              <label
-                htmlFor="admin-password"
-                className="block text-[13px] font-semibold text-[#1a1a1a] mb-1.5"
-              >
-                {needsSetup ? 'Admin password (min. 8 characters)' : 'Admin password'}
-              </label>
-              <div className="relative">
-                <input
-                  id="admin-password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete={needsSetup ? 'new-password' : 'current-password'}
-                  className="w-full h-[40px] pl-3 pr-10 text-[14px] border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#666] hover:text-[#1a1a1a] cursor-pointer"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {needsSetup && (
-              <div>
-                <label
-                  htmlFor="admin-password-confirm"
-                  className="block text-[13px] font-semibold text-[#1a1a1a] mb-1.5"
-                >
-                  Confirm password
-                </label>
-                <input
-                  id="admin-password-confirm"
-                  type="password"
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  autoComplete="new-password"
-                  className="w-full h-[40px] px-3 text-[14px] border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
-                />
-              </div>
-            )}
-
+          <div className="space-y-3">
             <button
-              type="submit"
+              type="button"
               disabled={authBusy}
-              className="w-full h-[42px] bg-[#b87b07] hover:bg-[#966305] disabled:opacity-60 text-white text-[14px] font-semibold rounded-[3px] transition-colors cursor-pointer"
+              onClick={() => void handleGoogleSignIn()}
+              className="w-full h-[44px] bg-[#b87b07] hover:bg-[#966305] disabled:opacity-60 text-white text-[14px] font-semibold rounded-[3px] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
             >
-              {authBusy
-                ? 'Signing in...'
-                : needsSetup
-                  ? 'Create account & enter panel'
-                  : authMode === 'supabase'
-                    ? 'Sign in with Supabase'
-                    : 'Sign in as Admin'}
+              {authBusy ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Signing in...
+                </>
+              ) : (
+                <>
+                  <LogIn className="w-4 h-4" />
+                  Sign in with Google
+                </>
+              )}
             </button>
-          </form>
+
+            {pendingSignedInEmail && (
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="w-full h-[38px] bg-[#efefef] hover:bg-[#e2e2e2] text-[#333] text-[13px] font-medium rounded-[3px] transition-colors cursor-pointer"
+              >
+                Sign out ({pendingSignedInEmail})
+              </button>
+            )}
+          </div>
 
           <p className="mt-4 text-[12px] leading-relaxed text-[#666666]">
-            {authMode === 'supabase' ? (
+            {hasAdminEmailAllowlist ? (
               <>
-                Make sure your Gmail account is added and confirmed under{' '}
-                <strong>Supabase → Authentication → Users</strong>
-                {!hasAdminEmailAllowlist
-                  ? ', and has app_metadata.role = "admin" (or set ADMIN_EMAIL in Secrets).'
-                  : '.'}
+                Only the Gmail address configured in <code className="font-mono text-[11px]">ADMIN_EMAIL</code> can access Admin Studio. Videos and uploads continue to use Supabase.
               </>
             ) : (
               <>
-                Supabase Auth secrets are not configured in this environment yet. Set{' '}
-                <code className="font-mono text-[11px]">NEXT_PUBLIC_SUPABASE_URL</code>,{' '}
-                <code className="font-mono text-[11px]">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>, and{' '}
-                <code className="font-mono text-[11px]">ADMIN_EMAIL</code> in Settings → Secrets
-                or Cloudflare Variables to enable live Supabase login.
+                Set <code className="font-mono text-[11px]">ADMIN_EMAIL</code> in Settings → Secrets (or Cloudflare Variables &amp; Secrets) to your Gmail address so your Google login is authorized.
               </>
             )}
           </p>
 
-          <div className="mt-4 pt-4 border-t border-[#efefef] text-center">
+          <div className="mt-5 pt-4 border-t border-[#efefef] text-center">
             <Link
               href="/"
               className="inline-flex items-center gap-1.5 text-[13px] text-[#555] hover:text-[#b87b07]"
@@ -398,8 +410,7 @@ export function AdminShell() {
             </h1>
             <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#4c9a2a]">
               <ShieldCheck className="w-3.5 h-3.5" />
-              {adminEmail}
-              {authMode === 'supabase' ? ' · Supabase Auth' : ' · Preview Auth'}
+              {adminEmail} · Firebase Auth
             </span>
           </div>
           <p className="text-[13px] text-[#666666] mt-0.5">
@@ -492,7 +503,9 @@ export function AdminShell() {
               <p className="text-[26px] font-bold text-[#1a1a1a] tabular-nums">
                 {stats.totalViews >= 1_000_000
                   ? `${(stats.totalViews / 1_000_000).toFixed(2)}M`
-                  : `${Math.round(stats.totalViews / 1000)}K`}
+                  : stats.totalViews >= 1000
+                    ? `${Math.round(stats.totalViews / 1000)}K`
+                    : stats.totalViews}
               </p>
               <p className="text-[12px] text-[#666] mt-1">Across catalog</p>
             </div>
@@ -519,26 +532,32 @@ export function AdminShell() {
               <h2 className="text-[15px] font-bold text-[#1a1a1a] mb-4">
                 Top Categories
               </h2>
-              <div className="space-y-3">
-                {stats.topCategories.map(([cat, count]) => {
-                  const pct =
-                    stats.totalVideos > 0 ? Math.round((count / stats.totalVideos) * 100) : 0;
-                  return (
-                    <div key={cat}>
-                      <div className="flex items-center justify-between text-[13px] mb-1">
-                        <span className="font-medium text-[#222]">{cat}</span>
-                        <span className="text-[#666] tabular-nums">{count} videos</span>
+              {stats.topCategories.length > 0 ? (
+                <div className="space-y-3">
+                  {stats.topCategories.map(([cat, count]) => {
+                    const pct =
+                      stats.totalVideos > 0 ? Math.round((count / stats.totalVideos) * 100) : 0;
+                    return (
+                      <div key={cat}>
+                        <div className="flex items-center justify-between text-[13px] mb-1">
+                          <span className="font-medium text-[#222]">{cat}</span>
+                          <span className="text-[#666] tabular-nums">{count} videos</span>
+                        </div>
+                        <div className="w-full h-2 bg-[#efefef] rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[#b87b07] rounded-full"
+                            style={{ width: `${Math.max(pct, 6)}%` }}
+                          />
+                        </div>
                       </div>
-                      <div className="w-full h-2 bg-[#efefef] rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-[#b87b07] rounded-full"
-                          style={{ width: `${Math.max(pct, 6)}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[13px] text-[#666] py-8 text-center">
+                  No categories populated yet.
+                </p>
+              )}
             </div>
 
             <div className="lg:col-span-7 bg-white border border-[#e5e5e5] rounded-[4px] p-5">
@@ -556,7 +575,7 @@ export function AdminShell() {
               </div>
               {loadingVideos ? (
                 <p className="text-[13px] text-[#666] py-8 text-center">Loading...</p>
-              ) : (
+              ) : videos.length > 0 ? (
                 <div className="divide-y divide-[#efefef]">
                   {videos.slice(0, 5).map((v) => (
                     <div
@@ -592,6 +611,10 @@ export function AdminShell() {
                     </div>
                   ))}
                 </div>
+              ) : (
+                <p className="text-[13px] text-[#666] py-8 text-center">
+                  No videos added yet. Click <strong>New Upload</strong> or open <strong>Import Embed</strong>.
+                </p>
               )}
             </div>
           </div>
@@ -603,7 +626,7 @@ export function AdminShell() {
           key={editingVideo?.id ?? 'new-upload'}
           token={token}
           editingVideo={editingVideo}
-          onUnauthorized={() => setToken(null)}
+          onUnauthorized={handleUnauthorized}
           onCancel={
             editingVideo
               ? () => {
@@ -628,7 +651,7 @@ export function AdminShell() {
       {tab === 'import' && (
         <EmbedImportPanel
           token={token}
-          onUnauthorized={() => setToken(null)}
+          onUnauthorized={handleUnauthorized}
           onSuccess={async (video) => {
             await fetchVideos(token);
             setTab('videos');
@@ -641,7 +664,7 @@ export function AdminShell() {
         <VideosManagerTable
           videos={videos}
           token={token}
-          onUnauthorized={() => setToken(null)}
+          onUnauthorized={handleUnauthorized}
           onNotify={notify}
           onRefresh={() => fetchVideos(token)}
           onEdit={(video) => {
@@ -655,7 +678,7 @@ export function AdminShell() {
         <SupabaseSetupPanel
           token={token}
           backend={backend}
-          onUnauthorized={() => setToken(null)}
+          onUnauthorized={handleUnauthorized}
         />
       )}
     </div>

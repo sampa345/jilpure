@@ -1,14 +1,13 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { CATEGORIES, VIDEOS } from '@/lib/videos';
+import { CATEGORIES } from '@/lib/videos';
+import { listVideos } from '@/lib/video-store.ts';
 import { VideoListingView } from '@/components/video-listing-view';
+
+export const dynamic = 'force-dynamic';
 
 interface CategoryPageProps {
   params: Promise<{ slug: string }>;
-}
-
-export async function generateStaticParams() {
-  return CATEGORIES.map((c) => ({ slug: c.slug }));
 }
 
 export async function generateMetadata({
@@ -30,20 +29,14 @@ export default async function CategoryDetailPage({
   const cat = CATEGORIES.find((c) => c.slug === slug);
   if (!cat) notFound();
 
-  const matching = VIDEOS.filter((v) => v.categorySlug === cat.slug);
-  // If a secondary category has fewer direct matches, include tag matches gracefully
-  const displayVideos =
-    matching.length > 0
-      ? matching
-      : VIDEOS.filter((v) =>
-          v.tags.some((t) => t.toLowerCase().includes(cat.name.toLowerCase().split(' ')[0]))
-        );
+  const allVideos = await listVideos({ includeDrafts: false });
+  const matching = allVideos.filter((v) => v.categorySlug === cat.slug);
 
   return (
     <VideoListingView
       title={cat.name}
       description={cat.description}
-      videos={displayVideos}
+      videos={matching}
       breadcrumbLabel={cat.name}
       breadcrumbParent={{ label: 'Categories', href: '/categories' }}
       activeCategorySlug={cat.slug}

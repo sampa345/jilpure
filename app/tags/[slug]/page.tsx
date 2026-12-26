@@ -1,26 +1,21 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import {
-  VIDEOS,
-  getAllTags,
-  getTagNameBySlug,
-  tagToSlug,
-} from '@/lib/videos';
+import { getTagNameBySlug, tagToSlug } from '@/lib/videos';
+import { listVideos } from '@/lib/video-store.ts';
 import { VideoListingView } from '@/components/video-listing-view';
+
+export const dynamic = 'force-dynamic';
 
 interface TagPageProps {
   params: Promise<{ slug: string }>;
-}
-
-export async function generateStaticParams() {
-  return getAllTags().map((t) => ({ slug: t.slug }));
 }
 
 export async function generateMetadata({
   params,
 }: TagPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const tagName = getTagNameBySlug(slug);
+  const allVideos = await listVideos({ includeDrafts: false });
+  const tagName = getTagNameBySlug(slug, allVideos);
   if (!tagName) return { title: 'Tag not found — VidNest' };
   return {
     title: `${tagName} Videos — VidNest`,
@@ -30,10 +25,11 @@ export async function generateMetadata({
 
 export default async function TagDetailPage({ params }: TagPageProps) {
   const { slug } = await params;
-  const tagName = getTagNameBySlug(slug);
+  const allVideos = await listVideos({ includeDrafts: false });
+  const tagName = getTagNameBySlug(slug, allVideos);
   if (!tagName) notFound();
 
-  const matching = VIDEOS.filter((v) =>
+  const matching = allVideos.filter((v) =>
     v.tags.some((t) => tagToSlug(t) === slug)
   );
 

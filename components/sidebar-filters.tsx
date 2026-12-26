@@ -13,6 +13,7 @@ import {
   CATEGORIES,
   getAllTags,
   type SortKey,
+  type TagSummary,
 } from '@/lib/videos';
 
 interface SidebarFiltersProps {
@@ -20,6 +21,7 @@ interface SidebarFiltersProps {
   onSelectSort?: (sort: SortKey) => void;
   activeCategorySlug?: string;
   activeTagSlug?: string;
+  tags?: TagSummary[];
 }
 
 const SORT_ITEMS: Array<{ key: SortKey; label: string; icon: typeof Flame }> = [
@@ -35,8 +37,9 @@ export function SidebarFilters({
   onSelectSort,
   activeCategorySlug,
   activeTagSlug,
+  tags,
 }: SidebarFiltersProps) {
-  const topTags = getAllTags().slice(0, 12);
+  const topTags = (tags ?? getAllTags()).slice(0, 12);
 
   return (
     <aside className="hidden lg:block w-[205px] shrink-0 pr-5 border-r border-[#ececec]">
@@ -121,25 +124,29 @@ export function SidebarFilters({
         <h2 className="text-[14px] font-bold text-[#1a1a1a] mb-2.5 px-1.5">
           Tags
         </h2>
-        <ul className="space-y-1">
-          {topTags.map((tag) => {
-            const isActive = activeTagSlug === tag.slug;
-            return (
-              <li key={tag.slug}>
-                <Link
-                  href={`/tags/${tag.slug}`}
-                  className={`block px-1.5 py-1 text-[13px] rounded-[2px] transition-colors ${
-                    isActive
-                      ? 'text-[#b87b07] font-semibold bg-[#fdf6e7]'
-                      : 'text-[#3f3f3f] hover:text-[#b87b07]'
-                  }`}
-                >
-                  {tag.name}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        {topTags.length > 0 ? (
+          <ul className="space-y-1">
+            {topTags.map((tag) => {
+              const isActive = activeTagSlug === tag.slug;
+              return (
+                <li key={tag.slug}>
+                  <Link
+                    href={`/tags/${tag.slug}`}
+                    className={`block px-1.5 py-1 text-[13px] rounded-[2px] transition-colors ${
+                      isActive
+                        ? 'text-[#b87b07] font-semibold bg-[#fdf6e7]'
+                        : 'text-[#3f3f3f] hover:text-[#b87b07]'
+                    }`}
+                  >
+                    {tag.name}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="px-1.5 text-[12.5px] text-[#777777]">No tags yet</p>
+        )}
         <Link
           href="/tags"
           className="inline-flex items-center gap-1 mt-2.5 px-1.5 text-[13px] font-semibold text-[#1a1a1a] hover:text-[#b87b07] transition-colors"

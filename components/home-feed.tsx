@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { Plus, SlidersHorizontal, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  VIDEOS,
   CATEGORIES,
   PARTNER_SITES,
   getAllTags,
@@ -26,7 +25,7 @@ interface HomeFeedProps {
   videos?: VideoItem[];
 }
 
-export function HomeFeed({ initialSort = 'newest', videos = VIDEOS }: HomeFeedProps) {
+export function HomeFeed({ initialSort = 'newest', videos = [] }: HomeFeedProps) {
   const [activeSort, setActiveSort] = useState<SortKey>(initialSort);
   const [randomSeed, setRandomSeed] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
@@ -66,7 +65,7 @@ export function HomeFeed({ initialSort = 'newest', videos = VIDEOS }: HomeFeedPr
     catalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  const topTags = useMemo(() => getAllTags().slice(0, 12), []);
+  const topTags = useMemo(() => getAllTags(videos).slice(0, 12), [videos]);
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 lg:px-6 pt-5 pb-8">
@@ -75,6 +74,7 @@ export function HomeFeed({ initialSort = 'newest', videos = VIDEOS }: HomeFeedPr
         <SidebarFilters
           activeSort={activeSort}
           onSelectSort={handleSortChange}
+          tags={topTags}
         />
 
         {/* Main Content Column */}
@@ -95,29 +95,31 @@ export function HomeFeed({ initialSort = 'newest', videos = VIDEOS }: HomeFeedPr
           </div>
 
           {/* Section 1: Videos being Watched */}
-          <section aria-labelledby="watching-heading" className="mb-10">
-            <div className="flex items-center justify-between gap-4 mb-3.5">
-              <h1
-                id="watching-heading"
-                className="text-[19px] sm:text-[20px] font-bold tracking-tight text-[#1a1a1a]"
-              >
-                Videos being Watched
-              </h1>
-              <Link
-                href="/trending"
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-[12.5px] font-semibold text-[#333333] bg-[#ededed] hover:bg-[#e0e0e0] rounded-[3px] transition-colors whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                More videos
-              </Link>
-            </div>
+          {beingWatched.length > 0 && (
+            <section aria-labelledby="watching-heading" className="mb-10">
+              <div className="flex items-center justify-between gap-4 mb-3.5">
+                <h1
+                  id="watching-heading"
+                  className="text-[19px] sm:text-[20px] font-bold tracking-tight text-[#1a1a1a]"
+                >
+                  Videos being Watched
+                </h1>
+                <Link
+                  href="/trending"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-[12.5px] font-semibold text-[#333333] bg-[#ededed] hover:bg-[#e0e0e0] rounded-[3px] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  More videos
+                </Link>
+              </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-x-3.5 gap-y-5">
-              {beingWatched.map((video) => (
-                <VideoCard key={video.id} video={video} />
-              ))}
-            </div>
-          </section>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-x-3.5 gap-y-5">
+                {beingWatched.map((video) => (
+                  <VideoCard key={video.id} video={video} />
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Section 2: Main Sortable Grid */}
           <section
@@ -125,26 +127,55 @@ export function HomeFeed({ initialSort = 'newest', videos = VIDEOS }: HomeFeedPr
             aria-labelledby="catalog-heading"
             className="scroll-mt-[120px]"
           >
-            <h2
-              id="catalog-heading"
-              className="text-[19px] sm:text-[20px] font-bold tracking-tight text-[#1a1a1a] mb-2"
-            >
-              {activeSortLabel}
-            </h2>
+            {beingWatched.length > 0 ? (
+              <h2
+                id="catalog-heading"
+                className="text-[19px] sm:text-[20px] font-bold tracking-tight text-[#1a1a1a] mb-2"
+              >
+                {activeSortLabel}
+              </h2>
+            ) : (
+              <h1
+                id="catalog-heading"
+                className="text-[19px] sm:text-[20px] font-bold tracking-tight text-[#1a1a1a] mb-2"
+              >
+                {activeSortLabel}
+              </h1>
+            )}
 
             <SortTabs activeSort={activeSort} onChange={handleSortChange} />
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-x-3.5 gap-y-5">
-              {visibleCatalog.map((video) => (
-                <VideoCard key={video.id} video={video} />
-              ))}
-            </div>
+            {visibleCatalog.length > 0 ? (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-x-3.5 gap-y-5">
+                  {visibleCatalog.map((video) => (
+                    <VideoCard key={video.id} video={video} />
+                  ))}
+                </div>
 
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              onPageChange={handlePageChange}
-            />
+                <Pagination
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  onPageChange={handlePageChange}
+                />
+              </>
+            ) : (
+              <div className="bg-[#f7f7f7] border border-[#e8e8e8] rounded-[4px] py-14 px-6 text-center">
+                <p className="text-[16px] font-bold text-[#1a1a1a] mb-1.5">
+                  No videos published yet
+                </p>
+                <p className="text-[13.5px] text-[#666666] mb-5 max-w-[460px] mx-auto">
+                  Add or import your first video from the Admin Panel and it will appear here automatically.
+                </p>
+                <Link
+                  href="/admin"
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2 text-[13px] font-semibold bg-[#b87b07] hover:bg-[#966305] text-white rounded-[3px] transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  Open Admin Panel
+                </Link>
+              </div>
+            )}
           </section>
 
           {/* Section 3: Featured Channels / Directory (mirrors reference "IPE sites" 2-col block) */}

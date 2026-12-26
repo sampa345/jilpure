@@ -3,12 +3,16 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Search, ChevronRight, Tag } from 'lucide-react';
-import { getAllTags } from '@/lib/videos';
+import { getAllTags, type VideoItem } from '@/lib/videos';
 
 const LETTERS = ['All', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'K', 'L', 'M', 'N', 'O', 'Q', 'R', 'S', 'T', 'V', 'W'];
 
-export function TagsDirectory() {
-  const allTags = useMemo(() => getAllTags(), []);
+interface TagsDirectoryProps {
+  videos: VideoItem[];
+}
+
+export function TagsDirectory({ videos }: TagsDirectoryProps) {
+  const allTags = useMemo(() => getAllTags(videos), [videos]);
   const [search, setSearch] = useState('');
   const [letter, setLetter] = useState('All');
 
