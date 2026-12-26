@@ -15,6 +15,8 @@ import {
   ArrowLeft,
   ShieldCheck,
   Link2,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import type { VideoItem } from '@/lib/videos';
 import { VideoUploaderForm } from './video-uploader-form';
@@ -26,8 +28,10 @@ type AdminTab = 'overview' | 'upload' | 'import' | 'videos' | 'supabase';
 
 export function AdminShell() {
   const [authLoading, setAuthLoading] = useState(true);
+  const [authMode, setAuthMode] = useState<'supabase' | 'local'>('local');
   const [needsSetup, setNeedsSetup] = useState(false);
   const [requiresEmail, setRequiresEmail] = useState(true);
+  const [hasAdminEmailAllowlist, setHasAdminEmailAllowlist] = useState(false);
   const [backend, setBackend] = useState<'supabase' | 'local'>('local');
 
   // Session Bearer token kept strictly in React memory (never localStorage)
@@ -36,6 +40,7 @@ export function AdminShell() {
   const [emailInput, setEmailInput] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -59,13 +64,17 @@ export function AdminShell() {
         const res = await fetch('/api/admin/auth/status');
         if (!res.ok) return;
         const data = (await res.json()) as {
+          authMode?: 'supabase' | 'local';
           needsSetup: boolean;
           requiresEmail: boolean;
+          hasAdminEmailAllowlist?: boolean;
           backend: 'supabase' | 'local';
         };
         if (active) {
+          setAuthMode(data.authMode ?? 'local');
           setNeedsSetup(data.needsSetup);
           setRequiresEmail(data.requiresEmail);
+          setHasAdminEmailAllowlist(Boolean(data.hasAdminEmailAllowlist));
           setBackend(data.backend);
         }
       } finally {
@@ -86,6 +95,9 @@ export function AdminShell() {
       });
       if (res.status === 401) {
         setToken(null);
+        setAuthError(
+          'Your admin session could not be verified. Please check your Supabase Auth credentials and try signing in again.'
+        );
         return;
       }
       const data = (await res.json()) as {
@@ -132,14 +144,16 @@ export function AdminShell() {
       const data = (await res.json()) as {
         token?: string;
         adminEmail?: string;
+        authMode?: 'supabase' | 'local';
         error?: string;
       };
       if (!res.ok || !data.token) {
         setAuthError(data.error ?? 'Authentication failed.');
         return;
       }
+      if (data.authMode) setAuthMode(data.authMode);
       setNeedsSetup(false);
-      setRequiresEmail(Boolean(emailInput.trim()));
+      setRequiresEmail(data.authMode === 'supabase' || Boolean(emailInput.trim()));
       setAdminEmail(data.adminEmail ?? (emailInput.trim() || 'Admin'));
       setPassword('');
       setConfirmPassword('');
@@ -149,6 +163,19 @@ export function AdminShell() {
       setAuthError('Unable to reach server.');
     } finally {
       setAuthBusy(false);
+    }
+  }
+
+  async function handleSignOut() {
+    const activeToken = token;
+    setToken(null);
+    setVideos([]);
+    setEditingVideo(null);
+    if (activeToken) {
+      await fetch('/api/admin/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${activeToken}` },
+      }).catch(() => {});
     }
   }
 
@@ -206,10 +233,18 @@ export function AdminShell() {
             {needsSetup ? 'Create Admin Account' : 'Admin Login'}
           </h1>
           <p className="text-[13.5px] text-[#555555] mb-5 leading-relaxed">
-            {needsSetup
-              ? 'Only authenticated administrators can access the upload panel and Supabase schema. Set your admin email and password to get started.'
-              : 'Sign in with your administrator credentials to access video uploads, catalog management, and Supabase diagnostics.'}
+            {authMode === 'supabase'
+              ? 'Sign in with your authorized Supabase Authentication email and password to manage videos, metadata imports, and database setup.'
+              : needsSetup
+                ? 'Supabase Auth is not configured yet. Create a temporary preview admin email and password, or add your Supabase credentials in Settings → Secrets.'
+                : 'Sign in with your administrator credentials to access video uploads, catalog management, and Supabase diagnostics.'}
           </p>
+          {authMode === 'supabase' && (
+            <p className="mb-4 inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#2f6e17]">
+              <ShieldCheck className="w-4 h-4 text-[#4c9a2a]" />
+              Secured by Supabase Authentication
+            </p>
+          )}
 
           {authError && (
             <div className="mb-4 px-3.5 py-2.5 text-[13px] bg-[#fdf2f2] border border-[#f5c2c2] text-[#9b2c2c] rounded-[3px]">
@@ -218,7 +253,7 @@ export function AdminShell() {
           )}
 
           <form onSubmit={(e) => void handleAuthSubmit(e)} className="space-y-4">
-            {(needsSetup || requiresEmail) && (
+            {(needsSetup || authMode === 'supabase' || requiresEmail) && (
               <div>
                 <label
                   htmlFor="admin-email"
@@ -229,10 +264,14 @@ export function AdminShell() {
                 <input
                   id="admin-email"
                   type="email"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   required
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="admin@yourdomain.com"
+                  placeholder="yourname@gmail.com"
                   autoComplete="email"
                   className="w-full h-[40px] px-3 text-[14px] border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
                 />
@@ -246,15 +285,29 @@ export function AdminShell() {
               >
                 {needsSetup ? 'Admin password (min. 8 characters)' : 'Admin password'}
               </label>
-              <input
-                id="admin-password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete={needsSetup ? 'new-password' : 'current-password'}
-                className="w-full h-[40px] px-3 text-[14px] border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
-              />
+              <div className="relative">
+                <input
+                  id="admin-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={needsSetup ? 'new-password' : 'current-password'}
+                  className="w-full h-[40px] pl-3 pr-10 text-[14px] border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#666] hover:text-[#1a1a1a] cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
             </div>
 
             {needsSetup && (
@@ -283,14 +336,36 @@ export function AdminShell() {
               className="w-full h-[42px] bg-[#b87b07] hover:bg-[#966305] disabled:opacity-60 text-white text-[14px] font-semibold rounded-[3px] transition-colors cursor-pointer"
             >
               {authBusy
-                ? 'Please wait...'
+                ? 'Signing in...'
                 : needsSetup
                   ? 'Create account & enter panel'
-                  : 'Sign in as Admin'}
+                  : authMode === 'supabase'
+                    ? 'Sign in with Supabase'
+                    : 'Sign in as Admin'}
             </button>
           </form>
 
-          <div className="mt-5 pt-4 border-t border-[#efefef] text-center">
+          <p className="mt-4 text-[12px] leading-relaxed text-[#666666]">
+            {authMode === 'supabase' ? (
+              <>
+                Make sure your Gmail account is added and confirmed under{' '}
+                <strong>Supabase → Authentication → Users</strong>
+                {!hasAdminEmailAllowlist
+                  ? ', and has app_metadata.role = "admin" (or set ADMIN_EMAIL in Secrets).'
+                  : '.'}
+              </>
+            ) : (
+              <>
+                Supabase Auth secrets are not configured in this environment yet. Set{' '}
+                <code className="font-mono text-[11px]">NEXT_PUBLIC_SUPABASE_URL</code>,{' '}
+                <code className="font-mono text-[11px]">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>, and{' '}
+                <code className="font-mono text-[11px]">ADMIN_EMAIL</code> in Settings → Secrets
+                or Cloudflare Variables to enable live Supabase login.
+              </>
+            )}
+          </p>
+
+          <div className="mt-4 pt-4 border-t border-[#efefef] text-center">
             <Link
               href="/"
               className="inline-flex items-center gap-1.5 text-[13px] text-[#555] hover:text-[#b87b07]"
@@ -324,6 +399,7 @@ export function AdminShell() {
             <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#4c9a2a]">
               <ShieldCheck className="w-3.5 h-3.5" />
               {adminEmail}
+              {authMode === 'supabase' ? ' · Supabase Auth' : ' · Preview Auth'}
             </span>
           </div>
           <p className="text-[13px] text-[#666666] mt-0.5">
@@ -345,11 +421,7 @@ export function AdminShell() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setToken(null);
-              setVideos([]);
-              setEditingVideo(null);
-            }}
+            onClick={() => void handleSignOut()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium bg-[#efefef] hover:bg-[#e2e2e2] text-[#333] rounded-[3px] transition-colors cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-4 h-4" />

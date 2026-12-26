@@ -46,15 +46,15 @@ const ENV_VARS = [
   },
   {
     name: 'ADMIN_EMAIL',
-    note: 'Administrator login email (recommended on Cloudflare Workers)',
+    note: 'Authorized Supabase Auth admin email(s), comma-separated (or set app_metadata.role = "admin")',
   },
   {
     name: 'ADMIN_PASSCODE',
-    note: 'Administrator login password',
+    note: 'Optional local fallback passcode (used only when Supabase Auth is not configured)',
   },
   {
     name: 'SESSION_SECRET',
-    note: 'Random 32+ character secret used to sign admin session tokens',
+    note: 'Optional 32+ char secret for local fallback sessions',
   },
 ];
 

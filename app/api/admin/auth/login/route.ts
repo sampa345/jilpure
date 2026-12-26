@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import {
+  getAuthMode,
+  signInWithSupabaseAuth,
   verifyAdminCredentials,
   createAdminToken,
 } from '@/lib/admin-auth.ts';
@@ -21,8 +23,38 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const normalizedEmail = parsed.data.email.trim().toLowerCase();
+
+    if (getAuthMode() === 'supabase') {
+      if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        return NextResponse.json(
+          { error: 'Please enter a valid email address.' },
+          { status: 400 }
+        );
+      }
+
+      const result = await signInWithSupabaseAuth(
+        normalizedEmail,
+        parsed.data.password
+      );
+      if (!result.ok) {
+        return NextResponse.json(
+          { error: result.error },
+          { status: result.status }
+        );
+      }
+
+      return NextResponse.json({
+        token: result.token,
+        expiresAt: result.expiresAt,
+        adminEmail: result.adminEmail,
+        authMode: result.authMode,
+      });
+    }
+
+    // Local preview fallback when Supabase env vars are not configured yet
     const valid = await verifyAdminCredentials(
-      parsed.data.email,
+      normalizedEmail,
       parsed.data.password
     );
     if (!valid) {
@@ -32,11 +64,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const session = await createAdminToken(parsed.data.email);
+    const session = await createAdminToken(normalizedEmail);
     return NextResponse.json({
       token: session.token,
       expiresAt: session.expiresAt,
       adminEmail: session.adminEmail,
+      authMode: session.authMode,
     });
   } catch {
     return NextResponse.json({ error: 'Unable to sign in.' }, { status: 500 });

@@ -99,4 +99,10 @@ drop policy if exists "Public read videos bucket" on storage.objects;
 create policy "Public read videos bucket"
   on storage.objects for select
   using (bucket_id in ('videos', 'thumbnails'));
+
+-- Optional: grant admin access to an existing Supabase Auth user via app_metadata
+-- (Alternatively, set ADMIN_EMAIL in your Cloudflare / server environment secrets.)
+-- update auth.users
+-- set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
+-- where email = 'admin@yourdomain.com';
 `;

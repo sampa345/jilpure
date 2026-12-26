@@ -1,10 +1,17 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import type { User } from '@supabase/supabase-js';
+import {
+  createSupabaseAuthClient,
+  isSupabaseAuthConfigured,
+} from './supabase-admin.ts';
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 const PBKDF2_ITERATIONS = 100_000;
+
+export type AdminAuthMode = 'supabase' | 'local';
 
 interface StoredAuthRecord {
   email: string;
@@ -60,8 +67,20 @@ function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
+function cleanEnv(raw: string | undefined): string {
+  if (!raw) return '';
+  let val = raw.trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val;
+}
+
 function getSigningSecret(): string {
-  const envSecret = process.env.SESSION_SECRET?.trim();
+  const envSecret = cleanEnv(process.env.SESSION_SECRET);
   if (envSecret && envSecret.length >= 16) return envSecret;
 
   if (!globalStore.__vidnestEphemeralSecret) {
@@ -73,13 +92,47 @@ function getSigningSecret(): string {
 }
 
 function getEnvPasscode(): string | null {
-  const code = process.env.ADMIN_PASSCODE?.trim();
+  const code = cleanEnv(process.env.ADMIN_PASSCODE);
   return code && code.length > 0 ? code : null;
 }
 
-function getEnvAdminEmail(): string | null {
-  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  return email && email.length > 0 ? email : null;
+/**
+ * Supports a single email or comma-separated allowlist in ADMIN_EMAIL.
+ */
+export function getAllowedAdminEmails(): string[] {
+  const raw = cleanEnv(process.env.ADMIN_EMAIL);
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((e) => cleanEnv(e).toLowerCase())
+    .filter(Boolean);
+}
+
+/**
+ * Checks whether an authenticated Supabase user is authorized for Admin Panel access.
+ * Uses server-controlled `app_metadata.role` (never client-editable `user_metadata`)
+ * or the server-side `ADMIN_EMAIL` allowlist.
+ */
+export function isSupabaseUserAdmin(user: User | null | undefined): boolean {
+  if (!user) return false;
+  const appRole = user.app_metadata?.role;
+  if (typeof appRole === 'string' && appRole.toLowerCase() === 'admin') {
+    return true;
+  }
+
+  const userEmail = user.email?.trim().toLowerCase();
+  if (!userEmail) return false;
+
+  const allowedEmails = getAllowedAdminEmails();
+  if (allowedEmails.length === 0) return false;
+
+  return allowedEmails.some((allowed) =>
+    timingSafeEqual(textEncoder.encode(userEmail), textEncoder.encode(allowed))
+  );
+}
+
+export function getAuthMode(): AdminAuthMode {
+  return isSupabaseAuthConfigured() ? 'supabase' : 'local';
 }
 
 async function derivePbkdf2Hex(password: string, salt: Uint8Array): Promise<string> {
@@ -116,21 +169,34 @@ async function hmacSign(message: string, secret: string): Promise<Uint8Array> {
 }
 
 export async function getAuthStatus(): Promise<{
+  authMode: AdminAuthMode;
   needsSetup: boolean;
   usesEnvPasscode: boolean;
   requiresEmail: boolean;
 }> {
-  const envPass = getEnvPasscode();
-  const envEmail = getEnvAdminEmail();
-  if (envPass) {
+  if (isSupabaseAuthConfigured()) {
     return {
+      authMode: 'supabase',
       needsSetup: false,
-      usesEnvPasscode: true,
-      requiresEmail: Boolean(envEmail),
+      usesEnvPasscode: false,
+      requiresEmail: true,
     };
   }
+
+  const envPass = getEnvPasscode();
+  const allowedEmails = getAllowedAdminEmails();
+  if (envPass) {
+    return {
+      authMode: 'local',
+      needsSetup: false,
+      usesEnvPasscode: true,
+      requiresEmail: allowedEmails.length > 0,
+    };
+  }
+
   const stored = globalStore.__vidnestAdminAuth;
   return {
+    authMode: 'local',
     needsSetup: !stored,
     usesEnvPasscode: false,
     requiresEmail: Boolean(stored?.email),
@@ -141,6 +207,13 @@ export async function setupInitialAdminCredentials(
   email: string,
   password: string
 ): Promise<{ ok: boolean; error?: string }> {
+  if (isSupabaseAuthConfigured()) {
+    return {
+      ok: false,
+      error:
+        'Supabase Auth is active. Create admin users inside Supabase Dashboard → Authentication → Users.',
+    };
+  }
   if (getEnvPasscode()) {
     return {
       ok: false,
@@ -161,23 +234,120 @@ export async function setupInitialAdminCredentials(
   return { ok: true };
 }
 
+export async function signInWithSupabaseAuth(
+  email: string,
+  password: string
+): Promise<
+  | {
+      ok: true;
+      token: string;
+      expiresAt: number;
+      adminEmail: string;
+      authMode: 'supabase';
+    }
+  | { ok: false; status: number; error: string }
+> {
+  const client = createSupabaseAuthClient();
+  if (!client) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'Supabase Auth is not configured on the server.',
+    };
+  }
+
+  let data;
+  let error;
+  try {
+    const res = await client.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+    data = res.data;
+    error = res.error;
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      error:
+        'Could not reach Supabase Auth. Check that NEXT_PUBLIC_SUPABASE_URL is valid and reachable.',
+    };
+  }
+
+  if (error || !data.session || !data.user) {
+    const msg = error?.message ?? '';
+    if (/email not confirmed/i.test(msg)) {
+      return {
+        ok: false,
+        status: 403,
+        error:
+          'This email is not confirmed yet in Supabase. Open Supabase Dashboard → Authentication → Users and confirm this user, then sign in again.',
+      };
+    }
+    if (/invalid api key|apikey/i.test(msg)) {
+      return {
+        ok: false,
+        status: 502,
+        error:
+          'Invalid Supabase API key. Verify NEXT_PUBLIC_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY in your environment secrets.',
+      };
+    }
+    if (/fetch failed|network|enotfound|econnrefused/i.test(msg)) {
+      return {
+        ok: false,
+        status: 502,
+        error:
+          'Unable to connect to Supabase URL. Check NEXT_PUBLIC_SUPABASE_URL in your environment secrets.',
+      };
+    }
+    return {
+      ok: false,
+      status: 401,
+      error:
+        'Invalid email or password. Make sure this email account exists in Supabase Dashboard → Authentication → Users.',
+    };
+  }
+
+  if (!isSupabaseUserAdmin(data.user)) {
+    // End the temporary server-side auth session immediately
+    await client.auth.signOut().catch(() => {});
+    const signedInEmail = data.user.email ?? email.trim().toLowerCase();
+    return {
+      ok: false,
+      status: 403,
+      error: `Signed in as "${signedInEmail}", but this account does not have admin access yet. Add it to the ADMIN_EMAIL secret or set app_metadata.role = "admin" in Supabase.`,
+    };
+  }
+
+  const expiresAt = data.session.expires_at
+    ? data.session.expires_at * 1000
+    : Date.now() + SESSION_TTL_SECONDS * 1000;
+
+  return {
+    ok: true,
+    token: data.session.access_token,
+    expiresAt,
+    adminEmail: data.user.email ?? email.trim().toLowerCase(),
+    authMode: 'supabase',
+  };
+}
+
 export async function verifyAdminCredentials(
   email: string,
   password: string
 ): Promise<boolean> {
   const normalizedEmail = email.trim().toLowerCase();
   const envPass = getEnvPasscode();
-  const envEmail = getEnvAdminEmail();
+  const allowedEmails = getAllowedAdminEmails();
 
   if (envPass) {
     const passOk = timingSafeEqual(
       textEncoder.encode(password),
       textEncoder.encode(envPass)
     );
-    if (!envEmail) return passOk;
-    const emailOk = timingSafeEqual(
-      textEncoder.encode(normalizedEmail),
-      textEncoder.encode(envEmail)
+    if (allowedEmails.length === 0) return passOk;
+    const emailOk = allowedEmails.some((allowed) =>
+      timingSafeEqual(textEncoder.encode(normalizedEmail), textEncoder.encode(allowed))
     );
     return passOk && emailOk;
   }
@@ -195,7 +365,7 @@ export async function verifyAdminCredentials(
 
 export async function createAdminToken(
   email: string
-): Promise<{ token: string; expiresAt: number; adminEmail: string }> {
+): Promise<{ token: string; expiresAt: number; adminEmail: string; authMode: 'local' }> {
   const now = Math.floor(Date.now() / 1000);
   const exp = now + SESSION_TTL_SECONDS;
   const adminEmail = email.trim().toLowerCase() || 'admin';
@@ -203,10 +373,27 @@ export async function createAdminToken(
     textEncoder.encode(JSON.stringify({ role: 'admin', email: adminEmail, iat: now, exp }))
   );
   const sig = toBase64Url(await hmacSign(payload, getSigningSecret()));
-  return { token: `${payload}.${sig}`, expiresAt: exp * 1000, adminEmail };
+  return {
+    token: `${payload}.${sig}`,
+    expiresAt: exp * 1000,
+    adminEmail,
+    authMode: 'local',
+  };
 }
 
 export async function verifyAdminToken(token: string): Promise<boolean> {
+  if (isSupabaseAuthConfigured()) {
+    const client = createSupabaseAuthClient();
+    if (!client) return false;
+    try {
+      const { data, error } = await client.auth.getUser(token);
+      if (error || !data.user) return false;
+      return isSupabaseUserAdmin(data.user);
+    } catch {
+      return false;
+    }
+  }
+
   const parts = token.split('.');
   if (parts.length !== 2) return false;
   const [payload, sig] = parts;
