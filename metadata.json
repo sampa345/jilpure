@@ -1,0 +1,6 @@
+{
+  "name": "VidNest",
+  "description": "Discover curated travel films, street food documentaries, creator studio guides, music sessions, and outdoor adventures in HD.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
