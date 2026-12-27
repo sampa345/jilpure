@@ -292,6 +292,104 @@ export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
   return newItem;
 }
 
+export async function createVideosBatch(
+  inputs: CreateVideoInput[],
+  options?: { mirrorThumbnails?: boolean }
+): Promise<VideoItem[]> {
+  if (inputs.length === 0) return [];
+  const mirrorThumbnails = options?.mirrorThumbnails ?? false;
+  const supabase = getSupabaseAdmin();
+
+  if (supabase) {
+    const resolvedThumbs = mirrorThumbnails
+      ? await Promise.all(
+          inputs.map((inp) => mirrorExternalThumbnailIfNeeded(inp.thumbnail))
+        )
+      : inputs.map((inp) => inp.thumbnail);
+
+    const now = Date.now();
+    const fullInserts = inputs.map((input, idx) => {
+      const baseSlug = toSlug(input.slug || input.title) || `video-${now}-${idx}`;
+      const durationSeconds =
+        input.durationSeconds !== undefined
+          ? Math.max(0, Math.round(input.durationSeconds))
+          : parseDurationToSeconds(input.duration);
+      const durationFormatted =
+        input.durationFormatted || formatDurationSeconds(durationSeconds);
+      const effectiveVideoUrl = input.videoUrl || input.embedUrl || undefined;
+      const categorySlug = toSlug(input.category);
+      const creatorSlug = toSlug(input.creator);
+      const uniqueSlug = `${baseSlug}-${randomShortHex()}${idx.toString(16)}`;
+      const publishedAt = new Date(now - idx * 1000).toISOString();
+
+      return {
+        slug: uniqueSlug,
+        title: input.title,
+        description: input.description,
+        highlight_phrase: input.highlightPhrase,
+        category: input.category,
+        category_slug: categorySlug,
+        tags: input.tags,
+        creator: input.creator,
+        creator_slug: creatorSlug,
+        duration: durationFormatted,
+        duration_seconds: durationSeconds,
+        views: 0,
+        likes: 0,
+        dislikes: 0,
+        is_hd: input.isHD,
+        being_watched: input.beingWatched,
+        trending: input.trending,
+        region: input.region ?? null,
+        status: input.status,
+        thumbnail_url: resolvedThumbs[idx],
+        video_url: effectiveVideoUrl ?? null,
+        embed_url: input.embedUrl || null,
+        provider: input.provider || null,
+        duration_formatted: durationFormatted,
+        metadata_status: input.metadataStatus ?? 'complete',
+        crop_position: input.cropPosition,
+        published_at: publishedAt,
+      };
+    });
+
+    let { data, error } = await supabase
+      .from('videos')
+      .insert(fullInserts)
+      .select('*');
+
+    if (error && isMissingColumnError(error)) {
+      const baseInserts = fullInserts.map((row) => {
+        const legacy = { ...row } as Record<string, unknown>;
+        delete legacy.embed_url;
+        delete legacy.provider;
+        delete legacy.duration_formatted;
+        delete legacy.metadata_status;
+        return legacy;
+      });
+      const retry = await supabase.from('videos').insert(baseInserts).select('*');
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) {
+      console.error('Supabase createVideosBatch error:', error);
+      throw new Error(
+        formatSupabaseErrorMessage(error, 'Failed to save synced videos to Supabase database.'),
+        { cause: error }
+      );
+    }
+
+    return ((data as SupabaseVideoRow[]) ?? []).map(rowToVideoItem);
+  }
+
+  const created: VideoItem[] = [];
+  for (const input of inputs) {
+    created.push(await createVideo(input));
+  }
+  return created;
+}
+
 export async function updateVideo(id: string, input: UpdateVideoInput): Promise<VideoItem | null> {
   const supabase = getSupabaseAdmin();
 

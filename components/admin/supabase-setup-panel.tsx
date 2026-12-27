@@ -52,6 +52,10 @@ const ENV_VARS = [
     name: 'ADMIN_EMAIL',
     note: 'Authorized Gmail address(es) for Firebase Google Sign-In to /admin',
   },
+  {
+    name: 'DOODSTREAM_API_KEY',
+    note: 'Optional server-only DoodStream API key for bulk account sync & MM:SS duration lookup',
+  },
 ];
 
 export function SupabaseSetupPanel({

@@ -23,6 +23,7 @@ import {
   Link2,
   LogIn,
   FolderTree,
+  CloudDownload,
 } from 'lucide-react';
 import { CATEGORIES, type CategoryInfo, type VideoItem } from '@/lib/videos';
 import {
@@ -32,12 +33,20 @@ import {
 } from '@/lib/firebase-client';
 import { VideoUploaderForm } from './video-uploader-form';
 import { EmbedImportPanel } from './embed-import-panel';
+import { DoodStreamSyncPanel } from './doodstream-sync-panel';
 import { VideosManagerTable } from './videos-manager-table';
 import { CategoriesManagerPanel } from './categories-manager-panel';
 import { SupabaseSetupPanel } from './supabase-setup-panel';
 import { VideoThumbnail } from '../video-thumbnail';
 
-type AdminTab = 'overview' | 'import' | 'upload' | 'videos' | 'categories' | 'supabase';
+type AdminTab =
+  | 'overview'
+  | 'import'
+  | 'doodstream'
+  | 'upload'
+  | 'videos'
+  | 'categories'
+  | 'supabase';
 
 function formatFirebaseAuthError(error: unknown): string {
   const code =
@@ -431,6 +440,7 @@ export function AdminShell() {
   const tabs: Array<{ key: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
     { key: 'overview', label: 'Overview', icon: LayoutDashboard },
     { key: 'import', label: 'Import Embed', icon: Link2 },
+    { key: 'doodstream', label: 'DoodStream Sync', icon: CloudDownload },
     { key: 'upload', label: editingVideo ? 'Edit Video' : 'Upload Video', icon: UploadCloud },
     { key: 'videos', label: 'Manage Videos', icon: Film },
     { key: 'categories', label: 'Categories', icon: FolderTree },
@@ -693,6 +703,18 @@ export function AdminShell() {
             await fetchVideos(token);
             setTab('videos');
             notify(`Imported "${video.title}" successfully.`);
+          }}
+        />
+      )}
+
+      {tab === 'doodstream' && (
+        <DoodStreamSyncPanel
+          token={token}
+          categories={categories}
+          onUnauthorized={handleUnauthorized}
+          onNotify={notify}
+          onComplete={async () => {
+            await fetchVideos(token);
           }}
         />
       )}

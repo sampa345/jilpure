@@ -40,12 +40,17 @@ export const EMBED_PROVIDERS: VideoEmbedProvider[] = [
       /(^|\.)doodstream\.[a-z]{2,10}$/i,
       /(^|\.)dood\.[a-z]{2,10}$/i,
       /(^|\.)ds2play\.[a-z]{2,10}$/i,
+      /(^|\.)d-s\.io$/i,
       /(^|\.)d000d\.[a-z]{2,10}$/i,
       /(^|\.)d0000d\.[a-z]{2,10}$/i,
       /(^|\.)do0od\.[a-z]{2,10}$/i,
+      /(^|\.)dooood\.[a-z]{2,10}$/i,
       /(^|\.)doods\.[a-z]{2,10}$/i,
       /(^|\.)doodcdn\.[a-z]{2,10}$/i,
       /(^|\.)doodapi\.[a-z]{2,10}$/i,
+      /(^|\.)myvidplay\.[a-z]{2,10}$/i,
+      /(^|\.)vidply\.[a-z]{2,10}$/i,
+      /(^|\.)doodpro\.[a-z]{2,10}$/i,
     ],
   },
   {
@@ -168,9 +173,21 @@ export function resolveVideoSource(rawSrc?: string | null): ResolvedVideoSource 
   // 1. Check approved iframe embed providers first so they are never treated as direct files
   const embedProvider = matchEmbedProvider(parsed);
   if (embedProvider) {
+    let embedSrc = parsed.toString();
+    if (embedProvider.id === 'doodstream') {
+      const doodMatch = /^\/(?:d|f|v)\/([a-z0-9_-]{3,64})(?:\/.*)?$/i.exec(
+        parsed.pathname
+      );
+      if (doodMatch) {
+        const normalized = new URL(parsed.toString());
+        normalized.pathname = `/e/${doodMatch[1]}`;
+        normalized.search = '';
+        embedSrc = normalized.toString();
+      }
+    }
     return {
       type: 'iframe',
-      src: parsed.toString(),
+      src: embedSrc,
       providerId: embedProvider.id,
       providerName: embedProvider.name,
       label: `${embedProvider.name} Embed`,

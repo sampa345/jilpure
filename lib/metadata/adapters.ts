@@ -187,45 +187,50 @@ const doodStreamAdapter: VideoMetadataAdapter = {
   providerId: 'doodstream',
   providerName: 'DoodStream',
   fetchOfficialApi: async (url) => {
-    const apiKey = process.env.DOODSTREAM_API_KEY?.trim();
+    const apiKey =
+      process.env.DOODSTREAM_API_KEY?.trim() || process.env.DOODSTREAM_KEY?.trim();
     if (!apiKey) return null;
-    const idMatch = /^\/(?:e|d)\/([a-z0-9_-]{3,64})\/?$/i.exec(url.pathname);
+    const idMatch = /^\/(?:e|d|f|v)\/([a-z0-9_-]{3,64})(?:\/.*)?$/i.exec(url.pathname);
     if (!idMatch) return null;
 
-    const apiUrl = new URL('https://doodapi.com/api/file/info');
-    apiUrl.searchParams.set('key', apiKey);
-    apiUrl.searchParams.set('file_code', idMatch[1]);
+    for (const origin of ['https://doodapi.com', 'https://doodapi.co']) {
+      const apiUrl = new URL(`${origin}/api/file/info`);
+      apiUrl.searchParams.set('key', apiKey);
+      apiUrl.searchParams.set('file_code', idMatch[1]);
 
-    try {
-      const res = await safeFetchApprovedUrl(apiUrl.toString(), {
-        accept: 'application/json',
-        expectedTypes: ['json'],
-      });
-      const json = JSON.parse(res.body) as {
-        status?: number;
-        result?: Array<{
-          title?: string;
-          length?: string | number;
-          single_img?: string;
-          splash_img?: string;
-        }>;
-      };
-      const item = json.result?.[0];
-      if (!item) return null;
-      return {
-        title: sanitizeText(item.title, 160),
-        durationSeconds: parseFlexibleDurationToSeconds(item.length),
-        thumbnailUrl:
-          sanitizeExternalUrl(item.splash_img) ?? sanitizeExternalUrl(item.single_img),
-        sourcesUsed: ['api'],
-        warnings: [],
-      };
-    } catch {
-      return {
-        sourcesUsed: [],
-        warnings: ['DoodStream official API did not return metadata for this link.'],
-      };
+      try {
+        const res = await safeFetchApprovedUrl(apiUrl.toString(), {
+          accept: 'application/json',
+          expectedTypes: ['json'],
+        });
+        const json = JSON.parse(res.body) as {
+          status?: number;
+          result?: Array<{
+            title?: string;
+            length?: string | number;
+            single_img?: string;
+            splash_img?: string;
+          }>;
+        };
+        const item = json.result?.[0];
+        if (!item) continue;
+        return {
+          title: sanitizeText(item.title, 160),
+          durationSeconds: parseFlexibleDurationToSeconds(item.length),
+          thumbnailUrl:
+            sanitizeExternalUrl(item.splash_img) ?? sanitizeExternalUrl(item.single_img),
+          sourcesUsed: ['api'],
+          warnings: [],
+        };
+      } catch {
+        // Try secondary DoodStream API domain
+      }
     }
+
+    return {
+      sourcesUsed: [],
+      warnings: ['DoodStream official API did not return metadata for this link.'],
+    };
   },
   parseProviderSpecificHints: extractCommonPlayerAndPageHints,
   getAlternateMetadataUrls: buildXfsAlternateUrls,
