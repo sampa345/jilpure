@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireAdmin } from '@/lib/admin-auth.ts';
-import { getSupabaseAdmin } from '@/lib/supabase-admin.ts';
+import { formatSupabaseErrorMessage, getSupabaseAdmin } from '@/lib/supabase-admin.ts';
 
 // Edge/Workers-safe in-memory preview storage (only used when Supabase secrets are unset)
 const globalMedia = globalThis as typeof globalThis & {
@@ -109,7 +109,12 @@ export async function POST(req: NextRequest) {
       if (error) {
         console.error('Supabase storage upload error:', error);
         return NextResponse.json(
-          { error: 'Unable to upload file to Supabase storage bucket.' },
+          {
+            error: formatSupabaseErrorMessage(
+              error,
+              `Unable to upload file to Supabase "${bucket}" bucket. Verify bucket exists and SUPABASE_SERVICE_ROLE_KEY is valid.`
+            ),
+          },
           { status: 500 }
         );
       }

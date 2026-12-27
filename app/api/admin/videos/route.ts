@@ -19,9 +19,9 @@ export async function GET(req: NextRequest) {
       videos,
       backend: getActiveBackend(),
     });
-  } catch {
+  } catch (err) {
     return NextResponse.json(
-      { error: 'Unable to load video catalog.' },
+      { error: err instanceof Error ? err.message : 'Unable to load video catalog.' },
       { status: 500 }
     );
   }
@@ -46,9 +46,9 @@ export async function POST(req: NextRequest) {
 
     const created = await createVideo(parsed.data);
     return NextResponse.json({ video: created }, { status: 201 });
-  } catch {
+  } catch (err) {
     return NextResponse.json(
-      { error: 'Unable to publish video.' },
+      { error: err instanceof Error ? err.message : 'Unable to publish video.' },
       { status: 500 }
     );
   }

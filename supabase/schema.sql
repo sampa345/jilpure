@@ -1,5 +1,6 @@
 -- VidNest Supabase Schema & Storage Setup
 -- Run this SQL in your Supabase Project -> SQL Editor
+-- Note: Admin login uses Firebase Authentication (Google Sign-In); Supabase is used for videos & media storage.
 
 create extension if not exists "pgcrypto";
 
@@ -88,7 +89,7 @@ create policy "Public can read published videos"
   for select
   using (status = 'published');
 
--- Writes are handled server-side via SUPABASE_SERVICE_ROLE_KEY inside /api/admin/*
+-- All writes and admin reads happen server-side via SUPABASE_SERVICE_ROLE_KEY inside /api/admin/*
 
 -- Storage buckets for uploaded videos and thumbnails
 insert into storage.buckets (id, name, public)
@@ -104,10 +105,3 @@ drop policy if exists "Public read videos bucket" on storage.objects;
 create policy "Public read videos bucket"
   on storage.objects for select
   using (bucket_id in ('videos', 'thumbnails'));
-
--- Optional: grant admin access to an existing Supabase Auth user via app_metadata
--- (Alternatively, set ADMIN_EMAIL in your Cloudflare / server environment secrets.)
--- update auth.users
--- set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
--- where email = 'admin@yourdomain.com';
-

@@ -102,16 +102,27 @@ export function AdminShell() {
         );
         return;
       }
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         videos?: VideoItem[];
         backend?: 'supabase' | 'local';
+        error?: string;
       };
+      if (!res.ok) {
+        notify(
+          data.error ??
+            'Unable to load videos from Supabase. Open the Supabase & SQL tab to check your connection.',
+          'error'
+        );
+        return;
+      }
       if (data.videos) setVideos(data.videos);
       if (data.backend) setBackend(data.backend);
+    } catch {
+      notify('Network error while loading videos.', 'error');
     } finally {
       setLoadingVideos(false);
     }
-  }, []);
+  }, [notify]);
 
   const verifyFirebaseUser = useCallback(
     async (user: FirebaseUser, loadList: boolean) => {

@@ -1,5 +1,6 @@
 export const SUPABASE_SCHEMA_SQL = `-- VidNest Supabase Schema & Storage Setup
 -- Run this SQL in your Supabase Project -> SQL Editor
+-- Note: Admin login uses Firebase Authentication (Google Sign-In); Supabase is used for videos & media storage.
 
 create extension if not exists "pgcrypto";
 
@@ -62,6 +63,7 @@ create index if not exists idx_videos_category_slug
 create index if not exists idx_videos_region
   on public.videos (region);
 
+-- Automatically maintain updated_at timestamp
 create or replace function public.handle_updated_at()
 returns trigger
 language plpgsql
@@ -77,16 +79,19 @@ create trigger trg_videos_updated_at
   before update on public.videos
   for each row execute function public.handle_updated_at();
 
+-- Enable Row Level Security (RLS)
 alter table public.videos enable row level security;
 
+-- Public read access for published videos only
 drop policy if exists "Public can read published videos" on public.videos;
 create policy "Public can read published videos"
   on public.videos
   for select
   using (status = 'published');
 
--- Writes and signed uploads are handled server-side via SUPABASE_SERVICE_ROLE_KEY
+-- All writes and admin reads happen server-side via SUPABASE_SERVICE_ROLE_KEY inside /api/admin/*
 
+-- Storage buckets for uploaded videos and thumbnails
 insert into storage.buckets (id, name, public)
 values ('videos', 'videos', true)
 on conflict (id) do nothing;
@@ -95,14 +100,9 @@ insert into storage.buckets (id, name, public)
 values ('thumbnails', 'thumbnails', true)
 on conflict (id) do nothing;
 
+-- Public read policy for uploaded media buckets
 drop policy if exists "Public read videos bucket" on storage.objects;
 create policy "Public read videos bucket"
   on storage.objects for select
   using (bucket_id in ('videos', 'thumbnails'));
-
--- Optional: grant admin access to an existing Supabase Auth user via app_metadata
--- (Alternatively, set ADMIN_EMAIL in your Cloudflare / server environment secrets.)
--- update auth.users
--- set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
--- where email = 'admin@yourdomain.com';
 `;

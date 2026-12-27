@@ -19,9 +19,14 @@ export async function POST(req: NextRequest) {
 
     const affected = await bulkUpdateVideos(parsed.data.ids, parsed.data.action);
     return NextResponse.json({ affected, action: parsed.data.action });
-  } catch {
+  } catch (err) {
     return NextResponse.json(
-      { error: 'Unable to complete bulk operation.' },
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Unable to complete bulk operation.',
+      },
       { status: 500 }
     );
   }

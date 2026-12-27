@@ -1,5 +1,10 @@
 import { formatViews, type VideoItem } from './videos.ts';
-import { getSupabaseAdmin, isSupabaseConfigured } from './supabase-admin.ts';
+import {
+  formatSupabaseErrorMessage,
+  getSupabaseAdmin,
+  isMissingColumnError,
+  isSupabaseConfigured,
+} from './supabase-admin.ts';
 import {
   formatDurationSeconds,
   type MetadataStatus,
@@ -90,8 +95,8 @@ function rowToVideoItem(row: SupabaseVideoRow): VideoItem {
     dislikes: row.dislikes,
     rating,
     isHD: row.is_hd,
-    publishedAt: row.published_at.slice(0, 10),
-    publishedLabel: relativeDateLabel(row.published_at),
+    publishedAt: (row.published_at || new Date().toISOString()).slice(0, 10),
+    publishedLabel: relativeDateLabel(row.published_at || new Date().toISOString()),
     thumbnail: row.thumbnail_url,
     cropPosition: row.crop_position || 'center center',
     beingWatched: row.being_watched,
@@ -133,7 +138,10 @@ export async function listVideos(options?: { includeDrafts?: boolean }): Promise
     const { data, error } = await query;
     if (error) {
       console.error('Supabase listVideos error:', error);
-      throw new Error('Failed to load videos from database.', { cause: error });
+      throw new Error(
+        formatSupabaseErrorMessage(error, 'Failed to load videos from Supabase database.'),
+        { cause: error }
+      );
     }
     return (data as SupabaseVideoRow[]).map(rowToVideoItem);
   }
@@ -153,7 +161,10 @@ export async function getVideoBySlugFromStore(slug: string): Promise<VideoItem |
 
     if (error) {
       console.error('Supabase getVideoBySlug error:', error);
-      throw new Error('Failed to load video.', { cause: error });
+      throw new Error(
+        formatSupabaseErrorMessage(error, 'Failed to load video from Supabase database.'),
+        { cause: error }
+      );
     }
     return data ? rowToVideoItem(data as SupabaseVideoRow) : null;
   }
@@ -218,7 +229,7 @@ export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
       .single();
 
     // Graceful fallback if existing Supabase table hasn't added the new metadata columns yet
-    if (error && error.message && /embed_url|provider|duration_formatted|metadata_status/i.test(error.message)) {
+    if (error && isMissingColumnError(error)) {
       const retry = await supabase
         .from('videos')
         .insert(baseInsert)
@@ -230,7 +241,10 @@ export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
 
     if (error) {
       console.error('Supabase createVideo error:', error);
-      throw new Error('Failed to save video to database.', { cause: error });
+      throw new Error(
+        formatSupabaseErrorMessage(error, 'Failed to save video to Supabase database.'),
+        { cause: error }
+      );
     }
     return rowToVideoItem(data as SupabaseVideoRow);
   }
@@ -320,16 +334,37 @@ export async function updateVideo(id: string, input: UpdateVideoInput): Promise<
     if (input.likes !== undefined) patch.likes = input.likes;
     if (input.dislikes !== undefined) patch.dislikes = input.dislikes;
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('videos')
       .update(patch)
       .eq('id', id)
       .select('*')
       .maybeSingle();
 
+    // Graceful fallback if existing Supabase table hasn't added the newer metadata columns yet
+    if (error && isMissingColumnError(error)) {
+      const legacyPatch = { ...patch };
+      delete legacyPatch.embed_url;
+      delete legacyPatch.provider;
+      delete legacyPatch.duration_formatted;
+      delete legacyPatch.metadata_status;
+
+      const retry = await supabase
+        .from('videos')
+        .update(legacyPatch)
+        .eq('id', id)
+        .select('*')
+        .maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error) {
       console.error('Supabase updateVideo error:', error);
-      throw new Error('Failed to update video.', { cause: error });
+      throw new Error(
+        formatSupabaseErrorMessage(error, 'Failed to update video in Supabase database.'),
+        { cause: error }
+      );
     }
     return data ? rowToVideoItem(data as SupabaseVideoRow) : null;
   }
@@ -402,7 +437,10 @@ export async function deleteVideo(id: string): Promise<boolean> {
     const { error } = await supabase.from('videos').delete().eq('id', id);
     if (error) {
       console.error('Supabase deleteVideo error:', error);
-      throw new Error('Failed to delete video.', { cause: error });
+      throw new Error(
+        formatSupabaseErrorMessage(error, 'Failed to delete video from Supabase database.'),
+        { cause: error }
+      );
     }
     return true;
   }
@@ -427,7 +465,10 @@ export async function bulkUpdateVideos(
         .in('id', ids);
       if (error) {
         console.error('Supabase bulk delete error:', error);
-        throw new Error('Failed to delete selected videos.', { cause: error });
+        throw new Error(
+          formatSupabaseErrorMessage(error, 'Failed to delete selected videos.'),
+          { cause: error }
+        );
       }
       return count ?? ids.length;
     }
@@ -439,7 +480,10 @@ export async function bulkUpdateVideos(
       .in('id', ids);
     if (error) {
       console.error('Supabase bulk update error:', error);
-      throw new Error('Failed to update selected videos.', { cause: error });
+      throw new Error(
+        formatSupabaseErrorMessage(error, 'Failed to update selected videos.'),
+        { cause: error }
+      );
     }
     return count ?? ids.length;
   }

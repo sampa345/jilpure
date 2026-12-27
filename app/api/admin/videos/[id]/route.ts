@@ -32,8 +32,11 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     }
 
     return NextResponse.json({ video: updated });
-  } catch {
-    return NextResponse.json({ error: 'Unable to update video.' }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Unable to update video.' },
+      { status: 500 }
+    );
   }
 }
 
@@ -53,7 +56,10 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
     }
 
     return NextResponse.json({ deleted: true, id });
-  } catch {
-    return NextResponse.json({ error: 'Unable to delete video.' }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Unable to delete video.' },
+      { status: 500 }
+    );
   }
 }

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { requireAdmin } from '@/lib/admin-auth.ts';
-import { getSupabaseAdmin } from '@/lib/supabase-admin.ts';
+import { formatSupabaseErrorMessage, getSupabaseAdmin } from '@/lib/supabase-admin.ts';
 
 const requestSchema = z.object({
   kind: z.enum(['video', 'thumbnail']),
@@ -87,7 +87,12 @@ export async function POST(req: NextRequest) {
     if (error || !data?.signedUrl) {
       console.error('Supabase createSignedUploadUrl error:', error);
       return NextResponse.json(
-        { error: 'Unable to prepare direct upload URL.' },
+        {
+          error: formatSupabaseErrorMessage(
+            error,
+            `Unable to prepare direct upload URL for Supabase "${bucket}" bucket. Verify bucket exists and SUPABASE_SERVICE_ROLE_KEY is valid.`
+          ),
+        },
         { status: 500 }
       );
     }
