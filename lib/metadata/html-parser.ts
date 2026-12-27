@@ -69,9 +69,7 @@ export function sanitizeExternalUrl(
 
 function extractMetaTags(html: string): Map<string, string> {
   const metaMap = new Map<string, string>();
-  // Only inspect <head> slice when possible, bounded safely
-  const headMatch = /<head[^>]*>([\s\S]*?)<\/head>/i.exec(html);
-  const scope = headMatch ? headMatch[1] : html.slice(0, 64_000);
+  const scope = html.slice(0, 128_000);
 
   const tagRe = /<meta\s+([^>]{1,1000})>/gi;
   let match: RegExpExecArray | null;
@@ -198,7 +196,8 @@ export function parseHtmlMetadata(html: string, baseUrl: URL): ParsedPageMetadat
     sanitizeExternalUrl(meta.get('og:image'), baseUrl);
   const ogDuration =
     parseFlexibleDurationToSeconds(meta.get('og:video:duration')) ??
-    parseFlexibleDurationToSeconds(meta.get('video:duration'));
+    parseFlexibleDurationToSeconds(meta.get('video:duration')) ??
+    parseFlexibleDurationToSeconds(meta.get('ya:ovs:duration'));
 
   if (ogTitle || ogImage || ogDuration) sources.add('opengraph');
 
@@ -207,7 +206,20 @@ export function parseHtmlMetadata(html: string, baseUrl: URL): ParsedPageMetadat
   const twitterImage = sanitizeExternalUrl(meta.get('twitter:image'), baseUrl);
   if (twitterTitle || twitterImage) sources.add('twitter');
 
-  const itempropDuration = parseFlexibleDurationToSeconds(meta.get('duration'));
+  let itempropDuration =
+    parseFlexibleDurationToSeconds(meta.get('duration')) ??
+    parseFlexibleDurationToSeconds(meta.get('time_required'));
+  if (itempropDuration === null) {
+    const itemTimeMatch =
+      /<(?:time|span)[^>]*\bitemprop\s*=\s*(?:"duration"|'duration')[^>]*(?:\bdatetime\s*=\s*(?:"([^"]{1,32})"|'([^']{1,32})'))?[^>]*>([^<]{0,32})<\/(?:time|span)>/i.exec(
+        html.slice(0, 128_000)
+      );
+    if (itemTimeMatch) {
+      itempropDuration = parseFlexibleDurationToSeconds(
+        itemTimeMatch[1] ?? itemTimeMatch[2] ?? itemTimeMatch[3]
+      );
+    }
+  }
 
   const titleTagMatch = /<title[^>]*>([\s\S]{1,300}?)<\/title>/i.exec(html);
   const htmlTitle = sanitizeText(titleTagMatch?.[1], 160);

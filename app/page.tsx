@@ -1,5 +1,6 @@
 import { HomeFeed } from '@/components/home-feed';
 import { listVideos } from '@/lib/video-store.ts';
+import { listCategories } from '@/lib/category-store.ts';
 import type { SortKey } from '@/lib/videos';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,10 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   const initialSort: SortKey =
     sortParam && VALID_SORTS.includes(sortParam) ? sortParam : 'newest';
 
-  const videos = await listVideos({ includeDrafts: false });
+  const [videos, { categories }] = await Promise.all([
+    listVideos({ includeDrafts: false }),
+    listCategories(),
+  ]);
 
-  return <HomeFeed initialSort={initialSort} videos={videos} />;
+  return <HomeFeed initialSort={initialSort} videos={videos} categories={categories} />;
 }

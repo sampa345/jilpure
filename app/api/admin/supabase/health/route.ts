@@ -151,6 +151,18 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  let categoriesReady = false;
+  if (connected) {
+    try {
+      const { error: catErr } = await supabase
+        .from('categories')
+        .select('id', { count: 'exact', head: true });
+      categoriesReady = !catErr;
+    } catch {
+      categoriesReady = false;
+    }
+  }
+
   let videosBucket = false;
   let thumbnailsBucket = false;
   let storageError: string | null = null;
@@ -179,9 +191,9 @@ export async function GET(req: NextRequest) {
     message = tableErrorMsg;
   } else if (storageError) {
     message = storageError;
-  } else if (!columnsReady) {
+  } else if (!columnsReady || !categoriesReady) {
     message =
-      'Connected to Supabase, but newer metadata columns (embed_url, provider, duration_formatted, metadata_status) are missing. Re-run schema.sql in SQL Editor (existing videos stay safe).';
+      'Connected to Supabase, but newer tables/columns (categories table or metadata columns) need updating. Re-run schema.sql in SQL Editor (existing videos stay safe).';
   } else if (!videosBucket || !thumbnailsBucket) {
     message =
       'Database table is ready, but one or more storage buckets (videos / thumbnails) are missing. Run schema.sql in SQL Editor.';
@@ -196,6 +208,7 @@ export async function GET(req: NextRequest) {
     latencyMs,
     tableReady,
     columnsReady,
+    categoriesReady,
     videoCount,
     buckets: {
       videos: videosBucket,

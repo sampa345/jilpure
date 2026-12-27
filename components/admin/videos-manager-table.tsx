@@ -10,10 +10,12 @@ import {
   CheckCircle2,
   EyeOff,
 } from 'lucide-react';
-import { CATEGORIES, type VideoItem } from '@/lib/videos';
+import { CATEGORIES, type CategoryInfo, type VideoItem } from '@/lib/videos';
+import { VideoThumbnail } from '../video-thumbnail';
 
 interface VideosManagerTableProps {
   videos: VideoItem[];
+  categories?: CategoryInfo[];
   token: string;
   onEdit: (video: VideoItem) => void;
   onRefresh: () => Promise<void>;
@@ -23,6 +25,7 @@ interface VideosManagerTableProps {
 
 export function VideosManagerTable({
   videos,
+  categories = CATEGORIES,
   token,
   onEdit,
   onRefresh,
@@ -180,7 +183,7 @@ export function VideosManagerTable({
             className="h-[36px] px-2.5 text-[12.5px] bg-white border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
           >
             <option value="all">All categories</option>
-            {CATEGORIES.map((c) => (
+            {categories.map((c) => (
               <option key={c.slug} value={c.slug}>
                 {c.name}
               </option>
@@ -289,13 +292,8 @@ export function VideosManagerTable({
                   </td>
                   <td className="py-3 px-3 min-w-[260px] max-w-[380px]">
                     <div className="flex items-center gap-3">
-                      <div className="w-[84px] aspect-video rounded-[2px] overflow-hidden bg-[#e5e5e5] shrink-0">
-                        <img
-                          src={video.thumbnail}
-                          alt={video.title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
+                      <div className="w-[84px] aspect-video rounded-[2px] overflow-hidden bg-[#242424] shrink-0">
+                        <VideoThumbnail src={video.thumbnail} alt={video.title} />
                       </div>
                       <div className="min-w-0">
                         <p className="font-semibold text-[#1a1a1a] line-clamp-1">

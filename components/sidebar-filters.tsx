@@ -12,6 +12,7 @@ import {
 import {
   CATEGORIES,
   getAllTags,
+  type CategoryInfo,
   type SortKey,
   type TagSummary,
 } from '@/lib/videos';
@@ -22,6 +23,7 @@ interface SidebarFiltersProps {
   activeCategorySlug?: string;
   activeTagSlug?: string;
   tags?: TagSummary[];
+  categories?: CategoryInfo[];
 }
 
 const SORT_ITEMS: Array<{ key: SortKey; label: string; icon: typeof Flame }> = [
@@ -38,6 +40,7 @@ export function SidebarFilters({
   activeCategorySlug,
   activeTagSlug,
   tags,
+  categories = CATEGORIES,
 }: SidebarFiltersProps) {
   const topTags = (tags ?? getAllTags()).slice(0, 12);
 
@@ -92,7 +95,7 @@ export function SidebarFilters({
           Categories
         </h2>
         <ul className="space-y-1">
-          {CATEGORIES.slice(0, 12).map((cat) => {
+          {categories.slice(0, 12).map((cat) => {
             const isActive = activeCategorySlug === cat.slug;
             return (
               <li key={cat.slug}>

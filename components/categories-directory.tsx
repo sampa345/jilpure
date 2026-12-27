@@ -2,26 +2,30 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { Search, ChevronRight, FolderOpen } from 'lucide-react';
-import { CATEGORIES, type VideoItem } from '@/lib/videos';
+import { CATEGORIES, type CategoryInfo, type VideoItem } from '@/lib/videos';
+import { VideoThumbnail } from './video-thumbnail';
 
 interface CategoriesDirectoryProps {
   videos: VideoItem[];
+  categories?: CategoryInfo[];
 }
 
-export function CategoriesDirectory({ videos }: CategoriesDirectoryProps) {
+export function CategoriesDirectory({
+  videos,
+  categories = CATEGORIES,
+}: CategoriesDirectoryProps) {
   const [filter, setFilter] = useState('');
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    return CATEGORIES.filter(
+    return categories.filter(
       (c) =>
         !q ||
         c.name.toLowerCase().includes(q) ||
         c.description.toLowerCase().includes(q)
     );
-  }, [filter]);
+  }, [filter, categories]);
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 lg:px-6 pt-5 pb-10">
@@ -42,7 +46,7 @@ export function CategoriesDirectory({ videos }: CategoriesDirectoryProps) {
             All Categories
           </h1>
           <p className="mt-1 text-[13.5px] text-[#555555]">
-            Explore {CATEGORIES.length} curated video collections covering travel, food, filmmaking, music, and outdoor life.
+            Explore {categories.length} curated video collections on VidNest.
           </p>
         </div>
 
@@ -71,16 +75,13 @@ export function CategoriesDirectory({ videos }: CategoriesDirectoryProps) {
                 href={`/categories/${cat.slug}`}
                 className="group block bg-white border border-[#e6e6e6] rounded-[4px] overflow-hidden hover:border-[#b87b07] transition-colors"
               >
-                <div className="relative aspect-video overflow-hidden bg-[#e5e5e5]">
-                  <Image
+                <div className="relative aspect-video overflow-hidden bg-[#242424]">
+                  <VideoThumbnail
                     src={cat.thumbnail}
                     alt={cat.name}
-                    fill
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                    referrerPolicy="no-referrer"
-                    className="object-cover transition-transform duration-300 group-hover:scale-105"
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent pointer-events-none" />
                   <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between text-white">
                     <h2 className="text-[15px] font-bold leading-tight">
                       {cat.name}

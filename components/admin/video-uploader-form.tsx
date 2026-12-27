@@ -13,8 +13,13 @@ import {
   ThumbsUp,
   Link2,
 } from 'lucide-react';
-import { CATEGORIES, type VideoItem } from '@/lib/videos';
+import { CATEGORIES, type CategoryInfo, type VideoItem } from '@/lib/videos';
 import { resolveVideoSource } from '@/lib/video-providers';
+import {
+  formatDurationSeconds,
+  parseFlexibleDurationToSeconds,
+} from '@/lib/metadata/types';
+import { VideoThumbnail } from '../video-thumbnail';
 
 const PRESET_THUMBNAILS = [
   { label: 'Coastal Cliff', url: '/images/travel-coast.jpg' },
@@ -27,6 +32,7 @@ const PRESET_THUMBNAILS = [
 
 interface VideoUploaderFormProps {
   token: string;
+  categories?: CategoryInfo[];
   editingVideo?: VideoItem | null;
   onSuccess: (video: VideoItem, isEdit: boolean) => void;
   onCancel?: () => void;
@@ -53,6 +59,7 @@ function formatBytes(bytes: number): string {
 
 export function VideoUploaderForm({
   token,
+  categories = CATEGORIES,
   editingVideo,
   onSuccess,
   onCancel,
@@ -64,7 +71,9 @@ export function VideoUploaderForm({
   const [title, setTitle] = useState(editingVideo?.title ?? '');
   const [description, setDescription] = useState(editingVideo?.description ?? '');
   const [highlightPhrase, setHighlightPhrase] = useState(editingVideo?.highlightPhrase ?? '');
-  const [category, setCategory] = useState(editingVideo?.category ?? CATEGORIES[0].name);
+  const [category, setCategory] = useState(
+    editingVideo?.category ?? categories[0]?.name ?? CATEGORIES[0].name
+  );
   const [creator, setCreator] = useState(editingVideo?.creator ?? 'VidNest Studio');
   const [duration, setDuration] = useState(editingVideo?.duration ?? '04:00');
   const [region, setRegion] = useState<'global' | 'sri-lanka' | 'india'>(
@@ -293,13 +302,20 @@ export function VideoUploaderForm({
 
     setSubmitting(true);
     try {
+      const parsedDurationSecs = parseFlexibleDurationToSeconds(duration);
+      const formattedDuration =
+        parsedDurationSecs !== null
+          ? formatDurationSeconds(parsedDurationSecs)
+          : duration.trim() || '04:00';
+
       const payload = {
         title: title.trim(),
         description: description.trim(),
         highlightPhrase: highlightPhrase.trim(),
         category,
         creator: creator.trim() || 'VidNest Studio',
-        duration: duration.trim() || '04:00',
+        duration: formattedDuration,
+        ...(parsedDurationSecs !== null ? { durationSeconds: parsedDurationSecs } : {}),
         tags,
         thumbnail: thumbnail.trim(),
         videoUrl: videoUrl.trim(),
@@ -554,12 +570,7 @@ export function VideoUploaderForm({
                       : 'border-transparent hover:border-[#999]'
                   }`}
                 >
-                  <img
-                    src={preset.url}
-                    alt={preset.label}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
+                  <VideoThumbnail src={preset.url} alt={preset.label} />
                 </button>
               ))}
             </div>
@@ -609,7 +620,7 @@ export function VideoUploaderForm({
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full h-[38px] px-2.5 text-[13px] bg-white border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
               >
-                {CATEGORIES.map((c) => (
+                {categories.map((c) => (
                   <option key={c.slug} value={c.name}>
                     {c.name}
                   </option>
@@ -650,7 +661,13 @@ export function VideoUploaderForm({
                 type="text"
                 value={duration}
                 onChange={(e) => setDuration(e.target.value)}
-                placeholder="04:30"
+                onBlur={() => {
+                  const secs = parseFlexibleDurationToSeconds(duration);
+                  if (secs !== null) {
+                    setDuration(formatDurationSeconds(secs));
+                  }
+                }}
+                placeholder="04:30 or seconds"
                 className="w-full h-[38px] px-3 text-[13px] bg-white border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07] tabular-nums"
               />
             </div>
@@ -816,13 +833,11 @@ export function VideoUploaderForm({
           </h3>
 
           <div className="max-w-[280px]">
-            <div className="relative aspect-video w-full overflow-hidden rounded-[3px] bg-[#e5e5e5]">
+            <div className="relative aspect-video w-full overflow-hidden rounded-[3px] bg-[#242424]">
               {thumbnail && (
-                <img
+                <VideoThumbnail
                   src={thumbnail}
                   alt={title || 'Thumbnail preview'}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
                 />
               )}
               {isHD && (

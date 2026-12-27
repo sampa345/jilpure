@@ -42,7 +42,7 @@ export function parseDurationToSeconds(duration: string): number {
   return 0;
 }
 
-export const durationRegex = /^\d{1,2}:\d{2}(:\d{2})?$/;
+export const durationRegex = /^\d{1,3}:\d{2}(:\d{2})?$/;
 
 export const createVideoSchema = z.object({
   title: z.string().trim().min(3, 'Title must be at least 3 characters').max(160),

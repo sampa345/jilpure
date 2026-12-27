@@ -10,6 +10,7 @@ import {
   getAllTags,
   sortVideos,
   SORT_OPTIONS,
+  type CategoryInfo,
   type SortKey,
   type VideoItem,
 } from '@/lib/videos';
@@ -23,9 +24,14 @@ const PER_PAGE = 20;
 interface HomeFeedProps {
   initialSort?: SortKey;
   videos?: VideoItem[];
+  categories?: CategoryInfo[];
 }
 
-export function HomeFeed({ initialSort = 'newest', videos = [] }: HomeFeedProps) {
+export function HomeFeed({
+  initialSort = 'newest',
+  videos = [],
+  categories = CATEGORIES,
+}: HomeFeedProps) {
   const [activeSort, setActiveSort] = useState<SortKey>(initialSort);
   const [randomSeed, setRandomSeed] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
@@ -75,6 +81,7 @@ export function HomeFeed({ initialSort = 'newest', videos = [] }: HomeFeedProps)
           activeSort={activeSort}
           onSelectSort={handleSortChange}
           tags={topTags}
+          categories={categories}
         />
 
         {/* Main Content Column */}
@@ -277,7 +284,7 @@ export function HomeFeed({ initialSort = 'newest', videos = [] }: HomeFeedProps)
               <div className="mb-5 pb-4 border-b border-[#ececec]">
                 <h3 className="text-[13px] font-bold text-[#1a1a1a] mb-2">Categories</h3>
                 <div className="space-y-1">
-                  {CATEGORIES.slice(0, 10).map((c) => (
+                  {categories.slice(0, 10).map((c) => (
                     <Link
                       key={c.slug}
                       href={`/categories/${c.slug}`}

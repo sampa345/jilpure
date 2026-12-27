@@ -14,22 +14,25 @@ import {
   Save,
   Globe,
 } from 'lucide-react';
-import { CATEGORIES, type VideoItem } from '@/lib/videos';
+import { CATEGORIES, type CategoryInfo, type VideoItem } from '@/lib/videos';
 import { EMBED_PROVIDERS, isSafeHttpUrl } from '@/lib/video-providers';
 import {
   formatDurationSeconds,
   parseFlexibleDurationToSeconds,
   type ExtractedVideoMetadata,
 } from '@/lib/metadata/types';
+import { VideoThumbnail } from '../video-thumbnail';
 
 interface EmbedImportPanelProps {
   token: string;
+  categories?: CategoryInfo[];
   onSuccess: (video: VideoItem) => void;
   onUnauthorized: () => void;
 }
 
 export function EmbedImportPanel({
   token,
+  categories = CATEGORIES,
   onSuccess,
   onUnauthorized,
 }: EmbedImportPanelProps) {
@@ -45,7 +48,7 @@ export function EmbedImportPanel({
   const [durationInput, setDurationInput] = useState('');
   const [thumbnailUrl, setThumbnailUrl] = useState('');
   const [description, setDescription] = useState('');
-  const [category, setCategory] = useState(CATEGORIES[0].name);
+  const [category, setCategory] = useState(categories[0]?.name ?? CATEGORIES[0].name);
   const [region, setRegion] = useState<'global' | 'sri-lanka' | 'india'>('global');
   const [status, setStatus] = useState<'published' | 'draft'>('published');
 
@@ -422,12 +425,10 @@ export function EmbedImportPanel({
               <div className="lg:col-span-5 space-y-3">
                 <div className="relative aspect-video w-full bg-[#1a1a1a] rounded-[3px] overflow-hidden border border-[#dcdcdc] flex items-center justify-center">
                   {hasValidPreviewThumb ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
+                    <VideoThumbnail
                       src={thumbnailUrl}
                       alt={title || 'Video thumbnail preview'}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      fallbackText="Thumbnail preview"
                     />
                   ) : (
                     <div className="text-center px-4 text-white/75">
@@ -552,14 +553,20 @@ export function EmbedImportPanel({
                       type="text"
                       value={durationInput}
                       onChange={(e) => setDurationInput(e.target.value)}
-                      placeholder="e.g. 04:30"
+                      onBlur={() => {
+                        const secs = parseFlexibleDurationToSeconds(durationInput);
+                        if (secs !== null) {
+                          setDurationInput(formatDurationSeconds(secs));
+                        }
+                      }}
+                      placeholder="e.g. 04:30 or 270"
                       className="w-full h-[38px] px-3 text-[13px] bg-white border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07] tabular-nums"
                     />
                     <p className="text-[11px] text-[#666] mt-0.5 tabular-nums">
                       {parsedDurationPreview !== null
-                        ? `${parsedDurationPreview} seconds stored`
+                        ? `${formatDurationSeconds(parsedDurationPreview)} (${parsedDurationPreview}s)`
                         : fetched.missingFields.includes('duration')
-                          ? 'Not retrieved — optional'
+                          ? 'Enter MM:SS, 12m 30s, or seconds'
                           : 'MM:SS, HH:MM:SS, or sec'}
                     </p>
                   </div>
@@ -577,7 +584,7 @@ export function EmbedImportPanel({
                       onChange={(e) => setCategory(e.target.value)}
                       className="w-full h-[38px] px-2.5 text-[13px] bg-white border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
                     >
-                      {CATEGORIES.map((c) => (
+                      {categories.map((c) => (
                         <option key={c.slug} value={c.name}>
                           {c.name}
                         </option>

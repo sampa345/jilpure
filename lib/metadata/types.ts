@@ -74,26 +74,50 @@ export function parseFlexibleDurationToSeconds(
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
-  if (/^\d+$/.test(trimmed)) {
-    const n = Number(trimmed);
-    return n > 0 && n < 86400 * 7 ? Math.round(n) : null;
+  // Integer or decimal seconds (e.g. "245", "245.6", "245s", "245 sec")
+  const numericMatch = /^(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds?)?$/i.exec(trimmed);
+  if (numericMatch) {
+    const n = Number(numericMatch[1]);
+    return Number.isFinite(n) && n > 0 && n < 86400 * 7 ? Math.round(n) : null;
   }
 
-  if (trimmed.toUpperCase().startsWith('P')) {
-    return parseIsoDurationToSeconds(trimmed);
+  // ISO-8601 duration (e.g. PT12M34S, PT1H2M10S)
+  if (/^P/i.test(trimmed)) {
+    const iso = parseIsoDurationToSeconds(trimmed);
+    if (iso !== null) return iso;
   }
 
-  const colonMatch = /^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?$/.exec(trimmed);
+  // Colon-separated MM:SS or HH:MM:SS (allow 1-3 digit leading minutes or hours)
+  const colonMatch = /^(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?$/.exec(trimmed);
   if (colonMatch) {
     if (colonMatch[3] !== undefined) {
       const h = Number(colonMatch[1]);
       const m = Number(colonMatch[2]);
       const s = Number(colonMatch[3]);
-      return h * 3600 + m * 60 + s;
+      if (m < 60 && s < 60) {
+        const total = h * 3600 + m * 60 + s;
+        return total > 0 && total < 86400 * 7 ? total : null;
+      }
+    } else {
+      const m = Number(colonMatch[1]);
+      const s = Number(colonMatch[2]);
+      if (s < 60) {
+        const total = m * 60 + s;
+        return total > 0 && total < 86400 * 7 ? total : null;
+      }
     }
-    const m = Number(colonMatch[1]);
-    const s = Number(colonMatch[2]);
-    return m * 60 + s;
+  }
+
+  // Human-readable text like "1h 05m 20s", "12 min 34 sec", "4 mins", "1 hour 2 minutes"
+  const humanRe =
+    /(?:(\d+)\s*(?:hours?|hrs?|h)\b)?[\s,:-]*(?:(\d+)\s*(?:minutes?|mins?|m)\b)?[\s,:-]*(?:(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)?/i;
+  const humanMatch = humanRe.exec(trimmed);
+  if (humanMatch && (humanMatch[1] || humanMatch[2] || humanMatch[3])) {
+    const h = Number(humanMatch[1] ?? 0);
+    const m = Number(humanMatch[2] ?? 0);
+    const s = Math.round(Number(humanMatch[3] ?? 0));
+    const total = h * 3600 + m * 60 + s;
+    if (total > 0 && total < 86400 * 7) return total;
   }
 
   return null;

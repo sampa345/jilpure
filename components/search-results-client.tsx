@@ -8,6 +8,7 @@ import {
   CATEGORIES,
   sortVideos,
   getAllTags,
+  type CategoryInfo,
   type SortKey,
   type VideoItem,
 } from '@/lib/videos';
@@ -21,9 +22,14 @@ const PER_PAGE = 20;
 interface SearchResultsClientProps {
   initialQuery: string;
   videos: VideoItem[];
+  categories?: CategoryInfo[];
 }
 
-export function SearchResultsClient({ initialQuery, videos }: SearchResultsClientProps) {
+export function SearchResultsClient({
+  initialQuery,
+  videos,
+  categories = CATEGORIES,
+}: SearchResultsClientProps) {
   const router = useRouter();
   const [inputQuery, setInputQuery] = useState(initialQuery);
   const [categorySlug, setCategorySlug] = useState('all');
@@ -72,6 +78,7 @@ export function SearchResultsClient({ initialQuery, videos }: SearchResultsClien
             setCurrentPage(1);
           }}
           tags={popularTags}
+          categories={categories}
         />
 
         <div className="flex-1 min-w-0">
@@ -112,7 +119,7 @@ export function SearchResultsClient({ initialQuery, videos }: SearchResultsClien
                 className="h-[38px] px-3 text-[13px] bg-white border border-[#d6d6d6] rounded-[4px] focus:outline-none focus:border-[#b87b07]"
               >
                 <option value="all">All categories</option>
-                {CATEGORIES.map((c) => (
+                {categories.map((c) => (
                   <option key={c.slug} value={c.slug}>
                     {c.name}
                   </option>

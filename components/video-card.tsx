@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import Image from 'next/image';
 import { Eye, ThumbsUp } from 'lucide-react';
 import type { VideoItem } from '@/lib/videos';
+import { VideoThumbnail } from './video-thumbnail';
 
 interface VideoCardProps {
   video: VideoItem;
@@ -12,19 +12,16 @@ export function VideoCard({ video }: VideoCardProps) {
     <article className="group flex flex-col">
       <Link
         href={`/video/${video.slug}`}
-        className="block relative aspect-video w-full overflow-hidden rounded-[3px] bg-[#e5e5e5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b87b07]"
+        className="block relative aspect-video w-full overflow-hidden rounded-[3px] bg-[#242424] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b87b07]"
       >
         {video.splitFrames ? (
           <div className="grid grid-cols-3 h-full w-full gap-[1px] bg-black/20">
             {video.splitFrames.map((src, i) => (
               <div key={i} className="relative h-full w-full overflow-hidden">
-                <Image
+                <VideoThumbnail
                   src={src}
                   alt={i === 1 ? video.title : ''}
-                  fill
-                  sizes="(max-width: 640px) 20vw, (max-width: 1024px) 12vw, 9vw"
-                  referrerPolicy="no-referrer"
-                  className="object-cover transition-transform duration-300 group-hover:scale-105"
+                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                   style={{
                     objectPosition:
                       i === 0 ? 'left center' : i === 1 ? 'center center' : 'right center',
@@ -34,13 +31,10 @@ export function VideoCard({ video }: VideoCardProps) {
             ))}
           </div>
         ) : (
-          <Image
+          <VideoThumbnail
             src={video.thumbnail}
             alt={video.title}
-            fill
-            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
-            referrerPolicy="no-referrer"
-            className="object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
             style={{ objectPosition: video.cropPosition }}
           />
         )}

@@ -42,6 +42,7 @@ export interface VideoItem {
 }
 
 export interface CategoryInfo {
+  id?: string;
   name: string;
   slug: string;
   description: string;

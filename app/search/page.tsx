@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { listVideos } from '@/lib/video-store.ts';
+import { listCategories } from '@/lib/category-store.ts';
 import { SearchResultsClient } from '@/components/search-results-client';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +16,15 @@ export const metadata: Metadata = {
 
 export default async function SearchPage({ searchParams }: SearchPageProps) {
   const params = await searchParams;
-  const videos = await listVideos({ includeDrafts: false });
-  return <SearchResultsClient initialQuery={params.q ?? ''} videos={videos} />;
+  const [videos, { categories }] = await Promise.all([
+    listVideos({ includeDrafts: false }),
+    listCategories(),
+  ]);
+  return (
+    <SearchResultsClient
+      initialQuery={params.q ?? ''}
+      videos={videos}
+      categories={categories}
+    />
+  );
 }

@@ -22,8 +22,9 @@ import {
   ShieldCheck,
   Link2,
   LogIn,
+  FolderTree,
 } from 'lucide-react';
-import type { VideoItem } from '@/lib/videos';
+import { CATEGORIES, type CategoryInfo, type VideoItem } from '@/lib/videos';
 import {
   createGoogleProvider,
   getFirebaseAuth,
@@ -32,9 +33,11 @@ import {
 import { VideoUploaderForm } from './video-uploader-form';
 import { EmbedImportPanel } from './embed-import-panel';
 import { VideosManagerTable } from './videos-manager-table';
+import { CategoriesManagerPanel } from './categories-manager-panel';
 import { SupabaseSetupPanel } from './supabase-setup-panel';
+import { VideoThumbnail } from '../video-thumbnail';
 
-type AdminTab = 'overview' | 'upload' | 'import' | 'videos' | 'supabase';
+type AdminTab = 'overview' | 'import' | 'upload' | 'videos' | 'categories' | 'supabase';
 
 function formatFirebaseAuthError(error: unknown): string {
   const code =
@@ -76,6 +79,8 @@ export function AdminShell() {
 
   const [tab, setTab] = useState<AdminTab>('overview');
   const [videos, setVideos] = useState<VideoItem[]>([]);
+  const [categories, setCategories] = useState<CategoryInfo[]>(CATEGORIES);
+  const [categoriesTableReady, setCategoriesTableReady] = useState(true);
   const [loadingVideos, setLoadingVideos] = useState(false);
   const [editingVideo, setEditingVideo] = useState<VideoItem | null>(null);
   const [notice, setNotice] = useState<{ msg: string; tone: 'success' | 'error' } | null>(null);
@@ -85,6 +90,27 @@ export function AdminShell() {
     window.setTimeout(() => {
       setNotice((prev) => (prev?.msg === msg ? null : prev));
     }, 3800);
+  }, []);
+
+  const fetchCategories = useCallback(async (authToken: string) => {
+    try {
+      const res = await fetch('/api/admin/categories', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => ({}))) as {
+        categories?: CategoryInfo[];
+        tableReady?: boolean;
+      };
+      if (Array.isArray(data.categories)) {
+        setCategories(data.categories);
+      }
+      if (typeof data.tableReady === 'boolean') {
+        setCategoriesTableReady(data.tableReady);
+      }
+    } catch {
+      // Keep current category list if network call fails
+    }
   }, []);
 
   const fetchVideos = useCallback(async (authToken: string) => {
@@ -153,11 +179,11 @@ export function AdminShell() {
       setAdminEmail(data.adminEmail ?? user.email ?? 'Admin');
       setToken(idToken);
       if (loadList) {
-        await fetchVideos(idToken);
+        await Promise.all([fetchVideos(idToken), fetchCategories(idToken)]);
       }
       return true;
     },
-    [fetchVideos]
+    [fetchVideos, fetchCategories]
   );
 
   useEffect(() => {
@@ -407,6 +433,7 @@ export function AdminShell() {
     { key: 'import', label: 'Import Embed', icon: Link2 },
     { key: 'upload', label: editingVideo ? 'Edit Video' : 'Upload Video', icon: UploadCloud },
     { key: 'videos', label: 'Manage Videos', icon: Film },
+    { key: 'categories', label: 'Categories', icon: FolderTree },
     { key: 'supabase', label: 'Supabase & SQL', icon: Database },
   ];
 
@@ -425,7 +452,7 @@ export function AdminShell() {
             </span>
           </div>
           <p className="text-[13px] text-[#666666] mt-0.5">
-            Upload videos, assign Sri Lanka &amp; India pages, verify Supabase connection, and download schema.sql.
+            Upload videos, manage categories, assign Sri Lanka &amp; India pages, and verify Supabase storage.
           </p>
         </div>
 
@@ -594,12 +621,9 @@ export function AdminShell() {
                       className="py-2.5 flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <img
-                          src={v.thumbnail}
-                          alt={v.title}
-                          referrerPolicy="no-referrer"
-                          className="w-16 aspect-video object-cover rounded-[2px] shrink-0 bg-[#eee]"
-                        />
+                        <div className="w-16 aspect-video rounded-[2px] shrink-0 overflow-hidden bg-[#242424]">
+                          <VideoThumbnail src={v.thumbnail} alt={v.title} />
+                        </div>
                         <div className="min-w-0">
                           <p className="text-[13px] font-semibold text-[#1a1a1a] truncate">
                             {v.title}
@@ -636,6 +660,7 @@ export function AdminShell() {
         <VideoUploaderForm
           key={editingVideo?.id ?? 'new-upload'}
           token={token}
+          categories={categories}
           editingVideo={editingVideo}
           onUnauthorized={handleUnauthorized}
           onCancel={
@@ -662,6 +687,7 @@ export function AdminShell() {
       {tab === 'import' && (
         <EmbedImportPanel
           token={token}
+          categories={categories}
           onUnauthorized={handleUnauthorized}
           onSuccess={async (video) => {
             await fetchVideos(token);
@@ -674,6 +700,7 @@ export function AdminShell() {
       {tab === 'videos' && (
         <VideosManagerTable
           videos={videos}
+          categories={categories}
           token={token}
           onUnauthorized={handleUnauthorized}
           onNotify={notify}
@@ -681,6 +708,20 @@ export function AdminShell() {
           onEdit={(video) => {
             setEditingVideo(video);
             setTab('upload');
+          }}
+        />
+      )}
+
+      {tab === 'categories' && (
+        <CategoriesManagerPanel
+          categories={categories}
+          videos={videos}
+          tableReady={categoriesTableReady}
+          token={token}
+          onUnauthorized={handleUnauthorized}
+          onNotify={notify}
+          onRefresh={async () => {
+            await Promise.all([fetchCategories(token), fetchVideos(token)]);
           }}
         />
       )}

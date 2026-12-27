@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { CATEGORIES } from '@/lib/videos';
 import { listVideos } from '@/lib/video-store.ts';
+import { listCategories } from '@/lib/category-store.ts';
 import { VideoListingView } from '@/components/video-listing-view';
 
 export const dynamic = 'force-dynamic';
@@ -14,7 +14,8 @@ export async function generateMetadata({
   params,
 }: CategoryPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const cat = CATEGORIES.find((c) => c.slug === slug);
+  const { categories } = await listCategories();
+  const cat = categories.find((c) => c.slug === slug);
   if (!cat) return { title: 'Category not found — VidNest' };
   return {
     title: `${cat.name} Videos — VidNest`,
@@ -26,20 +27,29 @@ export default async function CategoryDetailPage({
   params,
 }: CategoryPageProps) {
   const { slug } = await params;
-  const cat = CATEGORIES.find((c) => c.slug === slug);
-  if (!cat) notFound();
+  const [{ categories }, allVideos] = await Promise.all([
+    listCategories(),
+    listVideos({ includeDrafts: false }),
+  ]);
 
-  const allVideos = await listVideos({ includeDrafts: false });
-  const matching = allVideos.filter((v) => v.categorySlug === cat.slug);
+  const cat = categories.find((c) => c.slug === slug);
+  const matching = allVideos.filter((v) => v.categorySlug === slug);
+
+  if (!cat && matching.length === 0) notFound();
+
+  const displayName = cat?.name ?? matching[0].category;
+  const displayDesc =
+    cat?.description ?? `Videos filed under ${displayName} on VidNest.`;
 
   return (
     <VideoListingView
-      title={cat.name}
-      description={cat.description}
+      title={displayName}
+      description={displayDesc}
       videos={matching}
-      breadcrumbLabel={cat.name}
+      categories={categories}
+      breadcrumbLabel={displayName}
       breadcrumbParent={{ label: 'Categories', href: '/categories' }}
-      activeCategorySlug={cat.slug}
+      activeCategorySlug={slug}
     />
   );
 }

@@ -9,6 +9,7 @@ import {
   formatDurationSeconds,
   type MetadataStatus,
 } from './metadata/types.ts';
+import { mirrorExternalThumbnailIfNeeded } from './thumbnail-mirror.ts';
 import {
   parseDurationToSeconds,
   toSlug,
@@ -187,6 +188,7 @@ export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
   const supabase = getSupabaseAdmin();
 
   if (supabase) {
+    const resolvedThumbUrl = await mirrorExternalThumbnailIfNeeded(input.thumbnail);
     const uniqueSlug = `${baseSlug}-${randomShortHex()}`;
     const baseInsert = {
       slug: uniqueSlug,
@@ -208,7 +210,7 @@ export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
       trending: input.trending,
       region: input.region ?? null,
       status: input.status,
-      thumbnail_url: input.thumbnail,
+      thumbnail_url: resolvedThumbUrl,
       video_url: effectiveVideoUrl ?? null,
       crop_position: input.cropPosition,
       published_at: new Date().toISOString(),
@@ -319,7 +321,9 @@ export async function updateVideo(id: string, input: UpdateVideoInput): Promise<
       patch.duration_formatted = nextFormatted;
     }
     if (input.tags !== undefined) patch.tags = input.tags;
-    if (input.thumbnail !== undefined) patch.thumbnail_url = input.thumbnail;
+    if (input.thumbnail !== undefined) {
+      patch.thumbnail_url = await mirrorExternalThumbnailIfNeeded(input.thumbnail);
+    }
     if (input.videoUrl !== undefined) patch.video_url = input.videoUrl || null;
     if (input.embedUrl !== undefined) patch.embed_url = input.embedUrl || null;
     if (input.provider !== undefined) patch.provider = input.provider || null;

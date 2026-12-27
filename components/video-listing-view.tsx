@@ -4,8 +4,10 @@ import React, { useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import {
+  CATEGORIES,
   getAllTags,
   sortVideos,
+  type CategoryInfo,
   type SortKey,
   type VideoItem,
 } from '@/lib/videos';
@@ -20,6 +22,7 @@ interface VideoListingViewProps {
   title: string;
   description?: string;
   videos: VideoItem[];
+  categories?: CategoryInfo[];
   initialSort?: SortKey;
   breadcrumbLabel?: string;
   breadcrumbParent?: { label: string; href: string };
@@ -32,6 +35,7 @@ export function VideoListingView({
   title,
   description,
   videos,
+  categories = CATEGORIES,
   initialSort = 'newest',
   breadcrumbLabel,
   breadcrumbParent,
@@ -78,6 +82,7 @@ export function VideoListingView({
             activeCategorySlug={activeCategorySlug}
             activeTagSlug={activeTagSlug}
             tags={topTags}
+            categories={categories}
           />
         )}
 
