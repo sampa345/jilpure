@@ -4,6 +4,7 @@ import {
   sanitizeExternalUrl,
   sanitizeText,
 } from './html-parser.ts';
+import { cleanVideoDescription, cleanVideoTitle } from '../video-text-cleaner.ts';
 import { safeFetchApprovedUrl } from './safe-fetch.ts';
 import {
   formatDurationSeconds,
@@ -215,7 +216,7 @@ const doodStreamAdapter: VideoMetadataAdapter = {
         const item = json.result?.[0];
         if (!item) continue;
         return {
-          title: sanitizeText(item.title, 160),
+          title: cleanVideoTitle(item.title) || null,
           durationSeconds: parseFlexibleDurationToSeconds(item.length),
           thumbnailUrl:
             sanitizeExternalUrl(item.splash_img) ?? sanitizeExternalUrl(item.single_img),
@@ -453,12 +454,17 @@ export async function extractVideoMetadata(rawUrl: string): Promise<ExtractedVid
     );
   }
 
+  const finalTitle = cleanVideoTitle(merged.title) || null;
+  const finalDescription = merged.description
+    ? cleanVideoDescription(merged.description) || null
+    : null;
+
   return {
     providerId: adapter.providerId,
     providerName: adapter.providerName,
     embedUrl: parsed.toString(),
-    title: merged.title,
-    description: merged.description,
+    title: finalTitle,
+    description: finalDescription,
     thumbnailUrl: merged.thumbnailUrl,
     durationSeconds: merged.durationSeconds,
     durationFormatted:

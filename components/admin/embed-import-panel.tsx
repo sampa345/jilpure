@@ -21,6 +21,7 @@ import {
   parseFlexibleDurationToSeconds,
   type ExtractedVideoMetadata,
 } from '@/lib/metadata/types';
+import { cleanVideoDescription, cleanVideoTitle } from '@/lib/video-text-cleaner';
 import { VideoThumbnail } from '../video-thumbnail';
 
 interface EmbedImportPanelProps {
@@ -96,8 +97,8 @@ export function EmbedImportPanel({
 
       const meta = data.metadata;
       setFetched(meta);
-      setTitle(meta.title ?? '');
-      setDescription(meta.description ?? '');
+      setTitle(cleanVideoTitle(meta.title ?? ''));
+      setDescription(cleanVideoDescription(meta.description ?? ''));
       setThumbnailUrl(meta.thumbnailUrl ?? '');
       setDurationInput(
         meta.durationFormatted ??
@@ -230,10 +231,10 @@ export function EmbedImportPanel({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          title: trimmedTitle,
-          description: description.trim(),
+          title: cleanVideoTitle(trimmedTitle, trimmedTitle),
+          description: cleanVideoDescription(description),
           category,
-          creator: fetched.providerName,
+          creator: 'VidNest',
           duration: finalFormatted,
           durationSeconds: finalSeconds,
           durationFormatted: finalFormatted,
@@ -247,7 +248,7 @@ export function EmbedImportPanel({
           isHD: true,
           beingWatched: true,
           trending: false,
-          tags: [fetched.providerName],
+          tags: [],
         }),
       });
 

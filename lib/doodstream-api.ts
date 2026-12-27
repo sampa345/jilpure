@@ -3,6 +3,7 @@ import {
   parseFlexibleDurationToSeconds,
 } from './metadata/types.ts';
 import { sanitizeExternalUrl, sanitizeText } from './metadata/html-parser.ts';
+import { cleanVideoTitle } from './video-text-cleaner.ts';
 
 const DOOD_API_ORIGINS = ['https://doodapi.com', 'https://doodapi.co'] as const;
 const DOOD_FETCH_TIMEOUT_MS = 10_000;
@@ -290,8 +291,9 @@ export async function listDoodAccountVideos(options?: {
       const fileCode = f.file_code!.trim();
       const info = infoMap.get(fileCode);
 
-      const rawTitle = info?.title || f.title || `DoodStream Video ${fileCode}`;
-      const title = sanitizeText(rawTitle, 160) ?? `DoodStream Video ${fileCode}`;
+      const rawTitle = info?.title || f.title || '';
+      const cleaned = cleanVideoTitle(rawTitle, `Video ${fileCode}`);
+      const title = cleaned.length >= 2 ? cleaned : `Video ${fileCode}`;
 
       // Prefer file/info length first, then file/list length
       const durationSeconds =

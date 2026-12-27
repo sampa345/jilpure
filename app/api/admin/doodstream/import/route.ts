@@ -12,7 +12,8 @@ import {
   formatDurationSeconds,
   parseFlexibleDurationToSeconds,
 } from '@/lib/metadata/types.ts';
-import { sanitizeExternalUrl, sanitizeText } from '@/lib/metadata/html-parser.ts';
+import { sanitizeExternalUrl } from '@/lib/metadata/html-parser.ts';
+import { cleanVideoTitle } from '@/lib/video-text-cleaner.ts';
 import { createVideosBatch, listVideos } from '@/lib/video-store.ts';
 import { isSafeMediaUrl, type CreateVideoInput } from '@/lib/video-validation.ts';
 
@@ -166,20 +167,20 @@ export async function POST(req: NextRequest) {
       }
 
       const durationFormatted = formatDurationSeconds(durationSeconds);
-      const cleanedTitle = sanitizeText(item.title, 160) ?? `DoodStream Video ${item.fileCode}`;
+      const cleanedTitle = cleanVideoTitle(info?.title || item.title, `Video ${item.fileCode}`);
       const finalTitle =
-        cleanedTitle.length >= 3 ? cleanedTitle : `DoodStream Video ${item.fileCode}`;
+        cleanedTitle.length >= 3 ? cleanedTitle : `Video ${item.fileCode}`;
 
       inputs.push({
         title: finalTitle,
         description: '',
         highlightPhrase: '',
         category,
-        creator: 'DoodStream',
+        creator: 'VidNest',
         duration: durationFormatted,
         durationSeconds,
         durationFormatted,
-        tags: ['DoodStream'],
+        tags: [],
         thumbnail: resolvedThumb,
         videoUrl: safeEmbed,
         embedUrl: safeEmbed,

@@ -78,6 +78,13 @@ create table if not exists public.categories (
 create index if not exists idx_categories_sort_name
   on public.categories (sort_order asc, name asc);
 
+-- Site settings (e.g. Adsterra direct link) managed in Admin Panel
+create table if not exists public.site_settings (
+  key text primary key,
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
 -- Automatically maintain updated_at timestamp
 create or replace function public.handle_updated_at()
 returns trigger
@@ -99,9 +106,15 @@ create trigger trg_categories_updated_at
   before update on public.categories
   for each row execute function public.handle_updated_at();
 
+drop trigger if exists trg_site_settings_updated_at on public.site_settings;
+create trigger trg_site_settings_updated_at
+  before update on public.site_settings
+  for each row execute function public.handle_updated_at();
+
 -- Enable Row Level Security (RLS)
 alter table public.videos enable row level security;
 alter table public.categories enable row level security;
+alter table public.site_settings enable row level security;
 
 -- Public read access for published videos only
 drop policy if exists "Public can read published videos" on public.videos;
@@ -116,6 +129,13 @@ create policy "Public can read categories"
   on public.categories
   for select
   using (true);
+
+-- Public read access for non-sensitive site settings
+drop policy if exists "Public can read site settings" on public.site_settings;
+create policy "Public can read site settings"
+  on public.site_settings
+  for select
+  using (key in ('ads'));
 
 -- Seed initial default categories if table is empty (safe re-run with on conflict do nothing)
 insert into public.categories (name, slug, description, thumbnail_url, sort_order)

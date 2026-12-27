@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   FolderTree,
   Plus,
   Pencil,
   Trash2,
-  UploadCloud,
+  Link2,
   Check,
   X,
   Loader2,
@@ -45,15 +45,12 @@ export function CategoriesManagerPanel({
   onNotify,
   onUnauthorized,
 }: CategoriesManagerPanelProps) {
-  const thumbInputRef = useRef<HTMLInputElement>(null);
-
   const [editing, setEditing] = useState<CategoryInfo | null>(null);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
   const [thumbnail, setThumbnail] = useState('/images/travel-coast.jpg');
 
-  const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -79,75 +76,6 @@ export function CategoriesManagerPanel({
     setDescription(cat.description);
     setThumbnail(cat.thumbnail || '/images/travel-coast.jpg');
     setConfirmDeleteId(null);
-  }
-
-  async function handleThumbnailUpload(file: File) {
-    setUploading(true);
-    try {
-      const signRes = await fetch('/api/admin/upload-url', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          kind: 'thumbnail',
-          contentType: file.type,
-          size: file.size,
-        }),
-      });
-
-      if (signRes.status === 401) {
-        onUnauthorized();
-        return;
-      }
-
-      if (signRes.ok) {
-        const signData = (await signRes.json()) as {
-          mode?: string;
-          signedUrl?: string;
-          publicUrl?: string;
-        };
-        if (signData.mode === 'signed-url' && signData.signedUrl && signData.publicUrl) {
-          const putRes = await fetch(signData.signedUrl, {
-            method: 'PUT',
-            headers: { 'Content-Type': file.type },
-            body: file,
-          });
-          if (!putRes.ok) throw new Error('Storage upload failed.');
-          setThumbnail(signData.publicUrl);
-          return;
-        }
-      }
-
-      const formData = new FormData();
-      formData.append('kind', 'thumbnail');
-      formData.append('file', file);
-
-      const uploadRes = await fetch('/api/admin/upload', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      });
-
-      if (uploadRes.status === 401) {
-        onUnauthorized();
-        return;
-      }
-
-      const data = (await uploadRes.json()) as { url?: string; error?: string };
-      if (!uploadRes.ok || !data.url) {
-        throw new Error(data.error ?? 'Upload failed.');
-      }
-      setThumbnail(data.url);
-    } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : 'Unable to upload category thumbnail.',
-        'error'
-      );
-    } finally {
-      setUploading(false);
-    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -332,61 +260,37 @@ export function CategoriesManagerPanel({
             />
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <label
               htmlFor="cat-thumb"
-              className="block text-[12.5px] font-semibold text-[#262626]"
+              className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#262626]"
             >
-              Cover Image
+              <Link2 className="w-3.5 h-3.5 text-[#b87b07]" />
+              Thumbnail Image URL
             </label>
             <div className="relative aspect-video w-full bg-[#242424] rounded-[3px] overflow-hidden border border-[#dcdcdc]">
               <VideoThumbnail
                 src={thumbnail}
                 alt={name || 'Category cover'}
-                fallbackText={name || 'Cover preview'}
+                fallbackText={name || 'Thumbnail preview'}
               />
             </div>
 
-            <div className="flex items-center gap-2">
-              <input
-                ref={thumbInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void handleThumbnailUpload(f);
-                }}
-              />
-              <button
-                type="button"
-                disabled={uploading}
-                onClick={() => thumbInputRef.current?.click()}
-                className="h-[34px] px-3 inline-flex items-center gap-1.5 text-[12px] font-semibold bg-[#efefef] hover:bg-[#e2e2e2] text-[#222] rounded-[3px] cursor-pointer disabled:opacity-60 shrink-0"
-              >
-                {uploading ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Uploading...
-                  </>
-                ) : (
-                  <>
-                    <UploadCloud className="w-3.5 h-3.5" />
-                    Upload
-                  </>
-                )}
-              </button>
+            <div>
               <input
                 id="cat-thumb"
                 type="text"
                 value={thumbnail}
                 onChange={(e) => setThumbnail(e.target.value)}
-                placeholder="https://... or /images/..."
-                className="flex-1 min-w-0 h-[34px] px-2.5 text-[12.5px] bg-white border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
+                placeholder="https://example.com/category-thumbnail.jpg"
+                className="w-full h-[38px] px-3 text-[12.5px] font-mono bg-white border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
               />
+              <p className="mt-1 text-[11px] text-[#666]">
+                Paste an image URL (<code className="font-mono">https://...</code> or <code className="font-mono">/images/...</code>) or pick a preset below.
+              </p>
             </div>
 
-            <div className="grid grid-cols-6 gap-1.5 pt-1">
+            <div className="grid grid-cols-6 gap-1.5 pt-0.5">
               {PRESET_THUMBNAILS.map((preset) => (
                 <button
                   key={preset.url}
@@ -407,7 +311,7 @@ export function CategoriesManagerPanel({
 
           <button
             type="submit"
-            disabled={submitting || uploading}
+            disabled={submitting}
             className="w-full h-[38px] inline-flex items-center justify-center gap-1.5 text-[13.5px] font-semibold bg-[#b87b07] hover:bg-[#966305] disabled:opacity-60 text-white rounded-[3px] transition-colors cursor-pointer"
           >
             {submitting ? (

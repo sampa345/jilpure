@@ -4,6 +4,8 @@ import './globals.css';
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { ScrollToTop } from '@/components/scroll-to-top';
+import { AdSettingsProvider } from '@/components/ad-settings-provider';
+import { DEFAULT_AD_SETTINGS, getAdSettings } from '@/lib/site-settings-store';
 
 const dmSans = DM_Sans({
   subsets: ['latin'],
@@ -37,21 +39,31 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  let initialAdSettings = DEFAULT_AD_SETTINGS;
+  try {
+    const res = await getAdSettings();
+    initialAdSettings = res.settings;
+  } catch {
+    initialAdSettings = DEFAULT_AD_SETTINGS;
+  }
+
   return (
     <html lang="en" className={`${dmSans.variable} ${plusJakarta.variable}`}>
       <body
         suppressHydrationWarning
         className="min-h-screen flex flex-col bg-white text-[#1a1a1a] antialiased"
       >
-        <SiteHeader />
-        <main className="flex-1">{children}</main>
-        <SiteFooter />
-        <ScrollToTop />
+        <AdSettingsProvider initialSettings={initialAdSettings}>
+          <SiteHeader />
+          <main className="flex-1">{children}</main>
+          <SiteFooter />
+          <ScrollToTop />
+        </AdSettingsProvider>
       </body>
     </html>
   );

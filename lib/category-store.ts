@@ -5,7 +5,6 @@ import {
   isMissingTableError,
   isSupabaseConfigured,
 } from './supabase-admin.ts';
-import { mirrorExternalThumbnailIfNeeded } from './thumbnail-mirror.ts';
 import { toSlug } from './video-validation.ts';
 import type {
   CreateCategoryInput,
@@ -114,14 +113,13 @@ export async function createCategory(
   const supabase = getSupabaseAdmin();
 
   if (supabase) {
-    const resolvedThumb = await mirrorExternalThumbnailIfNeeded(rawThumb);
     const { data, error } = await supabase
       .from('categories')
       .insert({
         name,
         slug,
         description: input.description ?? '',
-        thumbnail_url: resolvedThumb,
+        thumbnail_url: rawThumb,
         sort_order: input.sortOrder ?? 100,
       })
       .select('id, name, slug, description, thumbnail_url, sort_order')
@@ -210,8 +208,7 @@ export async function updateCategory(
     if (input.name !== undefined || input.slug !== undefined) patch.slug = nextSlug;
     if (input.description !== undefined) patch.description = input.description;
     if (input.thumbnail !== undefined) {
-      const thumb = input.thumbnail.trim() || DEFAULT_THUMBNAIL;
-      patch.thumbnail_url = await mirrorExternalThumbnailIfNeeded(thumb);
+      patch.thumbnail_url = input.thumbnail.trim() || DEFAULT_THUMBNAIL;
     }
     if (input.sortOrder !== undefined) patch.sort_order = input.sortOrder;
 

@@ -16,6 +16,12 @@ import {
   type CreateVideoInput,
   type UpdateVideoInput,
 } from './video-validation.ts';
+import {
+  cleanVideoCreator,
+  cleanVideoDescription,
+  cleanVideoTags,
+  cleanVideoTitle,
+} from './video-text-cleaner.ts';
 
 // Edge/Workers-safe in-memory fallback when Supabase env vars are unset in preview
 const globalStore = globalThis as typeof globalThis & {
@@ -76,17 +82,19 @@ function relativeDateLabel(iso: string): string {
 function rowToVideoItem(row: SupabaseVideoRow): VideoItem {
   const total = row.likes + row.dislikes;
   const rating = total > 0 ? Math.round((row.likes / total) * 100) : 100;
+  const safeTitle = cleanVideoTitle(row.title, 'Untitled Video');
+  const safeCreator = cleanVideoCreator(row.creator, 'VidNest');
   return {
     id: row.id,
     slug: row.slug,
-    title: row.title,
-    description: row.description ?? '',
-    highlightPhrase: row.highlight_phrase ?? '',
+    title: safeTitle,
+    description: cleanVideoDescription(row.description),
+    highlightPhrase: cleanVideoDescription(row.highlight_phrase),
     category: row.category,
     categorySlug: row.category_slug,
-    tags: Array.isArray(row.tags) ? row.tags : [],
-    creator: row.creator,
-    creatorSlug: row.creator_slug,
+    tags: cleanVideoTags(row.tags),
+    creator: safeCreator,
+    creatorSlug: toSlug(safeCreator) || row.creator_slug,
     duration: row.duration_formatted || row.duration,
     durationSeconds: row.duration_seconds,
     durationFormatted: row.duration_formatted || row.duration,
@@ -175,7 +183,13 @@ export async function getVideoBySlugFromStore(slug: string): Promise<VideoItem |
 }
 
 export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
-  const baseSlug = toSlug(input.slug || input.title) || `video-${Date.now()}`;
+  const safeTitle = cleanVideoTitle(input.title, 'Untitled Video');
+  const safeDescription = cleanVideoDescription(input.description);
+  const safeHighlight = cleanVideoDescription(input.highlightPhrase);
+  const safeTags = cleanVideoTags(input.tags);
+  const safeCreator = cleanVideoCreator(input.creator, 'VidNest');
+
+  const baseSlug = toSlug(input.slug || safeTitle) || `video-${Date.now()}`;
   const durationSeconds =
     input.durationSeconds !== undefined
       ? Math.max(0, Math.round(input.durationSeconds))
@@ -184,7 +198,7 @@ export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
     input.durationFormatted || formatDurationSeconds(durationSeconds);
   const effectiveVideoUrl = input.videoUrl || input.embedUrl || undefined;
   const categorySlug = toSlug(input.category);
-  const creatorSlug = toSlug(input.creator);
+  const creatorSlug = toSlug(safeCreator);
   const supabase = getSupabaseAdmin();
 
   if (supabase) {
@@ -192,13 +206,13 @@ export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
     const uniqueSlug = `${baseSlug}-${randomShortHex()}`;
     const baseInsert = {
       slug: uniqueSlug,
-      title: input.title,
-      description: input.description,
-      highlight_phrase: input.highlightPhrase,
+      title: safeTitle,
+      description: safeDescription,
+      highlight_phrase: safeHighlight,
       category: input.category,
       category_slug: categorySlug,
-      tags: input.tags,
-      creator: input.creator,
+      tags: safeTags,
+      creator: safeCreator,
       creator_slug: creatorSlug,
       duration: durationFormatted,
       duration_seconds: durationSeconds,
@@ -258,13 +272,13 @@ export async function createVideo(input: CreateVideoInput): Promise<VideoItem> {
   const newItem: VideoItem = {
     id: `vid-${globalThis.crypto.randomUUID().slice(0, 8)}`,
     slug,
-    title: input.title,
-    description: input.description,
-    highlightPhrase: input.highlightPhrase,
+    title: safeTitle,
+    description: safeDescription,
+    highlightPhrase: safeHighlight,
     category: input.category,
     categorySlug,
-    tags: input.tags,
-    creator: input.creator,
+    tags: safeTags,
+    creator: safeCreator,
     creatorSlug,
     duration: durationFormatted,
     durationSeconds,
@@ -309,7 +323,13 @@ export async function createVideosBatch(
 
     const now = Date.now();
     const fullInserts = inputs.map((input, idx) => {
-      const baseSlug = toSlug(input.slug || input.title) || `video-${now}-${idx}`;
+      const safeTitle = cleanVideoTitle(input.title, `Video ${idx + 1}`);
+      const safeDescription = cleanVideoDescription(input.description);
+      const safeHighlight = cleanVideoDescription(input.highlightPhrase);
+      const safeTags = cleanVideoTags(input.tags);
+      const safeCreator = cleanVideoCreator(input.creator, 'VidNest');
+
+      const baseSlug = toSlug(input.slug || safeTitle) || `video-${now}-${idx}`;
       const durationSeconds =
         input.durationSeconds !== undefined
           ? Math.max(0, Math.round(input.durationSeconds))
@@ -318,19 +338,19 @@ export async function createVideosBatch(
         input.durationFormatted || formatDurationSeconds(durationSeconds);
       const effectiveVideoUrl = input.videoUrl || input.embedUrl || undefined;
       const categorySlug = toSlug(input.category);
-      const creatorSlug = toSlug(input.creator);
+      const creatorSlug = toSlug(safeCreator);
       const uniqueSlug = `${baseSlug}-${randomShortHex()}${idx.toString(16)}`;
       const publishedAt = new Date(now - idx * 1000).toISOString();
 
       return {
         slug: uniqueSlug,
-        title: input.title,
-        description: input.description,
-        highlight_phrase: input.highlightPhrase,
+        title: safeTitle,
+        description: safeDescription,
+        highlight_phrase: safeHighlight,
         category: input.category,
         category_slug: categorySlug,
-        tags: input.tags,
-        creator: input.creator,
+        tags: safeTags,
+        creator: safeCreator,
         creator_slug: creatorSlug,
         duration: durationFormatted,
         duration_seconds: durationSeconds,
@@ -395,17 +415,18 @@ export async function updateVideo(id: string, input: UpdateVideoInput): Promise<
 
   if (supabase) {
     const patch: Record<string, unknown> = {};
-    if (input.title !== undefined) patch.title = input.title;
+    if (input.title !== undefined) patch.title = cleanVideoTitle(input.title, 'Untitled Video');
     if (input.slug !== undefined) patch.slug = toSlug(input.slug);
-    if (input.description !== undefined) patch.description = input.description;
-    if (input.highlightPhrase !== undefined) patch.highlight_phrase = input.highlightPhrase;
+    if (input.description !== undefined) patch.description = cleanVideoDescription(input.description);
+    if (input.highlightPhrase !== undefined) patch.highlight_phrase = cleanVideoDescription(input.highlightPhrase);
     if (input.category !== undefined) {
       patch.category = input.category;
       patch.category_slug = toSlug(input.category);
     }
     if (input.creator !== undefined) {
-      patch.creator = input.creator;
-      patch.creator_slug = toSlug(input.creator);
+      const safeCreator = cleanVideoCreator(input.creator, 'VidNest');
+      patch.creator = safeCreator;
+      patch.creator_slug = toSlug(safeCreator);
     }
     if (input.duration !== undefined || input.durationSeconds !== undefined) {
       const nextSeconds =
@@ -418,7 +439,7 @@ export async function updateVideo(id: string, input: UpdateVideoInput): Promise<
       patch.duration_seconds = nextSeconds;
       patch.duration_formatted = nextFormatted;
     }
-    if (input.tags !== undefined) patch.tags = input.tags;
+    if (input.tags !== undefined) patch.tags = cleanVideoTags(input.tags);
     if (input.thumbnail !== undefined) {
       patch.thumbnail_url = await mirrorExternalThumbnailIfNeeded(input.thumbnail);
     }
@@ -483,15 +504,18 @@ export async function updateVideo(id: string, input: UpdateVideoInput): Promise<
 
   const updated: VideoItem = {
     ...existing,
-    ...(input.title !== undefined ? { title: input.title } : {}),
+    ...(input.title !== undefined ? { title: cleanVideoTitle(input.title, 'Untitled Video') } : {}),
     ...(input.slug !== undefined && input.slug.trim() ? { slug: toSlug(input.slug) } : {}),
-    ...(input.description !== undefined ? { description: input.description } : {}),
-    ...(input.highlightPhrase !== undefined ? { highlightPhrase: input.highlightPhrase } : {}),
+    ...(input.description !== undefined ? { description: cleanVideoDescription(input.description) } : {}),
+    ...(input.highlightPhrase !== undefined ? { highlightPhrase: cleanVideoDescription(input.highlightPhrase) } : {}),
     ...(input.category !== undefined
       ? { category: input.category, categorySlug: toSlug(input.category) }
       : {}),
     ...(input.creator !== undefined
-      ? { creator: input.creator, creatorSlug: toSlug(input.creator) }
+      ? (() => {
+          const safeCreator = cleanVideoCreator(input.creator, 'VidNest');
+          return { creator: safeCreator, creatorSlug: toSlug(safeCreator) };
+        })()
       : {}),
     ...(input.duration !== undefined || input.durationSeconds !== undefined
       ? (() => {
@@ -508,7 +532,7 @@ export async function updateVideo(id: string, input: UpdateVideoInput): Promise<
           };
         })()
       : {}),
-    ...(input.tags !== undefined ? { tags: input.tags } : {}),
+    ...(input.tags !== undefined ? { tags: cleanVideoTags(input.tags) } : {}),
     ...(input.thumbnail !== undefined ? { thumbnail: input.thumbnail } : {}),
     ...(input.videoUrl !== undefined ? { videoUrl: input.videoUrl || undefined } : {}),
     ...(input.embedUrl !== undefined ? { embedUrl: input.embedUrl || undefined } : {}),

@@ -24,6 +24,7 @@ import {
   LogIn,
   FolderTree,
   CloudDownload,
+  Megaphone,
 } from 'lucide-react';
 import { CATEGORIES, type CategoryInfo, type VideoItem } from '@/lib/videos';
 import {
@@ -36,6 +37,7 @@ import { EmbedImportPanel } from './embed-import-panel';
 import { DoodStreamSyncPanel } from './doodstream-sync-panel';
 import { VideosManagerTable } from './videos-manager-table';
 import { CategoriesManagerPanel } from './categories-manager-panel';
+import { AdsterraSettingsPanel } from './adsterra-settings-panel';
 import { SupabaseSetupPanel } from './supabase-setup-panel';
 import { VideoThumbnail } from '../video-thumbnail';
 
@@ -46,6 +48,7 @@ type AdminTab =
   | 'upload'
   | 'videos'
   | 'categories'
+  | 'ads'
   | 'supabase';
 
 function formatFirebaseAuthError(error: unknown): string {
@@ -444,6 +447,7 @@ export function AdminShell() {
     { key: 'upload', label: editingVideo ? 'Edit Video' : 'Upload Video', icon: UploadCloud },
     { key: 'videos', label: 'Manage Videos', icon: Film },
     { key: 'categories', label: 'Categories', icon: FolderTree },
+    { key: 'ads', label: 'Adsterra Ads', icon: Megaphone },
     { key: 'supabase', label: 'Supabase & SQL', icon: Database },
   ];
 
@@ -745,6 +749,14 @@ export function AdminShell() {
           onRefresh={async () => {
             await Promise.all([fetchCategories(token), fetchVideos(token)]);
           }}
+        />
+      )}
+
+      {tab === 'ads' && (
+        <AdsterraSettingsPanel
+          token={token}
+          onUnauthorized={handleUnauthorized}
+          onNotify={notify}
         />
       )}
 

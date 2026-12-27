@@ -1,6 +1,11 @@
+'use client';
+
+import React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Eye, ThumbsUp } from 'lucide-react';
 import type { VideoItem } from '@/lib/videos';
+import { useAdSettings } from './ad-settings-provider';
 import { VideoThumbnail } from './video-thumbnail';
 
 interface VideoCardProps {
@@ -8,10 +13,42 @@ interface VideoCardProps {
 }
 
 export function VideoCard({ video }: VideoCardProps) {
+  const router = useRouter();
+  const { adsterraDirectLink, adsterraEnabled } = useAdSettings();
+
+  function handleCardClick(e: React.MouseEvent<HTMLAnchorElement>) {
+    if (
+      !adsterraEnabled ||
+      !adsterraDirectLink ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey ||
+      e.button !== 0
+    ) {
+      return;
+    }
+
+    e.preventDefault();
+    // 1. Navigate current tab to the video page first
+    router.push(`/video/${video.slug}`);
+
+    // 2. Open Adsterra Direct Link in a new tab synchronously within the user gesture
+    const anchor = document.createElement('a');
+    anchor.href = adsterraDirectLink;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  }
+
   return (
     <article className="group flex flex-col">
       <Link
         href={`/video/${video.slug}`}
+        onClick={handleCardClick}
         className="block relative aspect-video w-full overflow-hidden rounded-[3px] bg-[#242424] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b87b07]"
       >
         {video.splitFrames ? (
@@ -56,7 +93,9 @@ export function VideoCard({ video }: VideoCardProps) {
       </Link>
 
       <h3 className="mt-1.5 text-[13px] font-semibold leading-[1.35] text-[#1a1a1a] group-hover:text-[#b87b07] transition-colors line-clamp-2 min-h-[35px]">
-        <Link href={`/video/${video.slug}`}>{video.title}</Link>
+        <Link href={`/video/${video.slug}`} onClick={handleCardClick}>
+          {video.title}
+        </Link>
       </h3>
 
       <div className="mt-1 flex items-center gap-3 text-[11.5px] text-[#666666] tabular-nums">
