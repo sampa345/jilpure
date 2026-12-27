@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "clean": "next clean"
+    "clean": "next clean",
+    "cf:build": "rm -rf .next .open-next && opennextjs-cloudflare build",
+    "cf:deploy": "rm -rf .next .open-next && opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

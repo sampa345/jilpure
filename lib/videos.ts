@@ -249,14 +249,16 @@ export function sortVideos(list: VideoItem[], sort: SortKey, seed = 0): VideoIte
     case 'random': {
       // Deterministic pseudo-shuffle based on seed so SSR/CSR stay consistent
       return copy.sort((a, b) => {
-        const ha = ((a.id.charCodeAt(4) * 9301 + seed * 49297) % 233280);
-        const hb = ((b.id.charCodeAt(4) * 9301 + seed * 49297) % 233280);
+        const ca = a.id?.charCodeAt(Math.min(4, Math.max(0, (a.id?.length ?? 1) - 1))) || 0;
+        const cb = b.id?.charCodeAt(Math.min(4, Math.max(0, (b.id?.length ?? 1) - 1))) || 0;
+        const ha = (ca * 9301 + seed * 49297) % 233280;
+        const hb = (cb * 9301 + seed * 49297) % 233280;
         return ha - hb;
       });
     }
     case 'newest':
     default:
-      return copy.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+      return copy.sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''));
   }
 }
 
