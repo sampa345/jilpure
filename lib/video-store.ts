@@ -57,6 +57,7 @@ interface SupabaseVideoRow {
   metadata_status?: MetadataStatus | null;
   crop_position: string;
   published_at: string;
+  updated_at?: string;
 }
 
 function randomShortHex(): string {
@@ -116,6 +117,7 @@ function rowToVideoItem(row: SupabaseVideoRow): VideoItem {
     provider: row.provider ?? undefined,
     metadataStatus: row.metadata_status ?? undefined,
     status: row.status,
+    updatedAt: row.updated_at ?? row.published_at,
   };
 }
 
@@ -633,4 +635,56 @@ export async function bulkUpdateVideos(
   });
   globalStore.__vidnestLocalVideos = next;
   return changed;
+}
+
+export async function incrementVideoView(slug: string): Promise<{ views: number } | null> {
+  const cleanSlug = slug.trim();
+  if (!cleanSlug) return null;
+
+  const supabase = getSupabaseAdmin();
+  if (supabase) {
+    const { data: row, error: findErr } = await supabase
+      .from('videos')
+      .select('id, views')
+      .eq('slug', cleanSlug)
+      .maybeSingle();
+
+    if (findErr || !row) {
+      return null;
+    }
+
+    const nextViews = Math.max(0, Number(row.views ?? 0)) + 1;
+    const { error: updErr } = await supabase
+      .from('videos')
+      .update({
+        views: nextViews,
+        being_watched: true,
+      })
+      .eq('id', row.id);
+
+    if (updErr) {
+      return null;
+    }
+
+    return { views: nextViews };
+  }
+
+  const local = getLocalStore();
+  const idx = local.findIndex((v) => v.slug === cleanSlug);
+  if (idx === -1) return null;
+
+  const existing = local[idx];
+  const nextViews = existing.views + 1;
+  const updated: VideoItem = {
+    ...existing,
+    views: nextViews,
+    viewsLabel: formatViews(nextViews),
+    beingWatched: true,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const next = [...local];
+  next[idx] = updated;
+  globalStore.__vidnestLocalVideos = next;
+  return { views: nextViews };
 }

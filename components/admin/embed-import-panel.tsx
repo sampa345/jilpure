@@ -23,6 +23,7 @@ import {
 } from '@/lib/metadata/types';
 import { cleanVideoDescription, cleanVideoTitle } from '@/lib/video-text-cleaner';
 import { VideoThumbnail } from '../video-thumbnail';
+import { TagPicker } from './tag-picker';
 
 interface EmbedImportPanelProps {
   token: string;
@@ -52,6 +53,7 @@ export function EmbedImportPanel({
   const [category, setCategory] = useState(categories[0]?.name ?? CATEGORIES[0].name);
   const [region, setRegion] = useState<'global' | 'sri-lanka' | 'india'>('global');
   const [status, setStatus] = useState<'published' | 'draft'>('published');
+  const [tags, setTags] = useState<string[]>([]);
 
   const [thumbUploading, setThumbUploading] = useState(false);
   const [thumbError, setThumbError] = useState<string | null>(null);
@@ -246,9 +248,9 @@ export function EmbedImportPanel({
           region: region === 'global' ? null : region,
           status,
           isHD: true,
-          beingWatched: true,
+          beingWatched: false,
           trending: false,
-          tags: [],
+          tags,
         }),
       });
 
@@ -269,6 +271,7 @@ export function EmbedImportPanel({
       setDurationInput('');
       setThumbnailUrl('');
       setDescription('');
+      setTags([]);
       onSuccess(data.video);
     } catch {
       setSaveError('Network error while saving video.');
@@ -651,6 +654,14 @@ export function EmbedImportPanel({
                     </select>
                   </div>
                 </div>
+
+                <TagPicker
+                  id="import-tags"
+                  label="Tags (optional)"
+                  value={tags}
+                  onChange={setTags}
+                  disabled={saving}
+                />
 
                 <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-[#efefef]">
                   <button

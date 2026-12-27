@@ -4,6 +4,7 @@ import {
 } from './metadata/types.ts';
 import { sanitizeExternalUrl, sanitizeText } from './metadata/html-parser.ts';
 import { cleanVideoTitle } from './video-text-cleaner.ts';
+import { resolveVideoSource } from './video-providers.ts';
 
 const DOOD_API_ORIGINS = ['https://doodapi.com', 'https://doodapi.co'] as const;
 const DOOD_FETCH_TIMEOUT_MS = 10_000;
@@ -53,11 +54,25 @@ interface DoodRawFileInfoItem {
   file_code?: string;
   title?: string;
   length?: number | string;
+  size?: number | string;
+  protected_dl?: string;
+  protected_embed?: string;
   single_img?: string;
   splash_img?: string;
   views?: number | string;
   uploaded?: string;
   canplay?: number | string;
+}
+
+export interface ResolvedDownloadInfo {
+  mode: 'doodstream' | 'direct-mp4' | 'hls' | 'embed-download' | 'unavailable';
+  downloadUrl: string;
+  fileCode: string | null;
+  providerLabel: string;
+  doodApiVerified: boolean;
+  fileSizeLabel: string | null;
+  durationFormatted: string | null;
+  reason?: string;
 }
 
 function cleanSecret(raw: string | undefined): string {
@@ -340,5 +355,145 @@ export async function listDoodAccountVideos(options?: {
     totalPages,
     totalResults,
     videos,
+  };
+}
+
+function formatFileSizeBytes(rawSize: number | string | undefined): string | null {
+  const bytes = Number(rawSize);
+  if (!Number.isFinite(bytes) || bytes <= 0) return null;
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+  return `${Math.round(bytes)} B`;
+}
+
+export async function resolveDoodDownloadInfo(video: {
+  embedUrl?: string | null;
+  videoUrl?: string | null;
+  durationFormatted?: string | null;
+  duration?: string | null;
+}): Promise<ResolvedDownloadInfo> {
+  const rawSource = (video.embedUrl || video.videoUrl || '').trim();
+  const fileCode = extractDoodFileCodeFromUrl(rawSource);
+
+  if (fileCode) {
+    let origin = 'https://dood.so';
+    try {
+      const parsed = new URL(rawSource);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        origin = parsed.origin;
+      }
+    } catch {
+      // keep default origin
+    }
+
+    let downloadUrl = `${origin}/d/${encodeURIComponent(fileCode)}`;
+    let doodApiVerified = false;
+    let fileSizeLabel: string | null = null;
+    let durationFormatted: string | null =
+      video.durationFormatted || video.duration || null;
+
+    if (isDoodStreamConfigured()) {
+      try {
+        const infoMap = await fetchDoodFileInfoMap([fileCode]);
+        const info = infoMap.get(fileCode);
+        if (info) {
+          doodApiVerified = true;
+          fileSizeLabel = formatFileSizeBytes(info.size);
+
+          const secs = parseFlexibleDurationToSeconds(info.length);
+          if (secs && secs > 0) {
+            durationFormatted = formatDurationSeconds(secs);
+          }
+
+          const rawProtectedDl = info.protected_dl?.trim();
+          if (rawProtectedDl) {
+            if (rawProtectedDl.startsWith('/')) {
+              const candidate = sanitizeExternalUrl(`${origin}${rawProtectedDl}`);
+              if (candidate) downloadUrl = candidate;
+            } else {
+              const candidate = sanitizeExternalUrl(rawProtectedDl);
+              if (candidate) downloadUrl = candidate;
+            }
+          }
+        }
+      } catch {
+        // Fall back to canonical /d/<fileCode> download URL if API request fails
+      }
+    }
+
+    return {
+      mode: 'doodstream',
+      downloadUrl,
+      fileCode,
+      providerLabel: 'Cloud Video Server',
+      doodApiVerified,
+      fileSizeLabel,
+      durationFormatted,
+    };
+  }
+
+  const resolved = resolveVideoSource(rawSource);
+  if (resolved.type === 'mp4') {
+    return {
+      mode: 'direct-mp4',
+      downloadUrl: resolved.src,
+      fileCode: null,
+      providerLabel: 'Direct MP4 File',
+      doodApiVerified: false,
+      fileSizeLabel: null,
+      durationFormatted: video.durationFormatted || video.duration || null,
+    };
+  }
+
+  if (resolved.type === 'hls') {
+    return {
+      mode: 'hls',
+      downloadUrl: resolved.src,
+      fileCode: null,
+      providerLabel: 'HLS Stream (.m3u8)',
+      doodApiVerified: false,
+      fileSizeLabel: null,
+      durationFormatted: video.durationFormatted || video.duration || null,
+    };
+  }
+
+  if (resolved.type === 'iframe') {
+    let dlUrl = resolved.src;
+    try {
+      const parsed = new URL(resolved.src);
+      if (/^\/e\/([a-z0-9_-]+)/i.test(parsed.pathname)) {
+        parsed.pathname = parsed.pathname.replace(/^\/e\//i, '/d/');
+        dlUrl = parsed.toString();
+      }
+    } catch {
+      // keep resolved.src
+    }
+    return {
+      mode: 'embed-download',
+      downloadUrl: dlUrl,
+      fileCode: null,
+      providerLabel: 'Cloud Mirror',
+      doodApiVerified: false,
+      fileSizeLabel: null,
+      durationFormatted: video.durationFormatted || video.duration || null,
+    };
+  }
+
+  return {
+    mode: 'unavailable',
+    downloadUrl: '',
+    fileCode: null,
+    providerLabel: 'Unavailable',
+    doodApiVerified: false,
+    fileSizeLabel: null,
+    durationFormatted: null,
+    reason: 'No downloadable video source is available for this video.',
   };
 }

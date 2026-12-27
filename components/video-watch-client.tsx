@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Eye,
   ThumbsUp,
@@ -12,8 +13,10 @@ import {
   BookmarkCheck,
   Check,
   Copy,
+  Download,
 } from 'lucide-react';
 import {
+  formatViews,
   tagToSlug,
   type VideoItem,
 } from '@/lib/videos';
@@ -25,6 +28,8 @@ import {
   recordWatchHistory,
   type VoteChoice,
 } from '@/lib/storage';
+import { openAdDirectLink, pickDownloadDirectLink } from '@/lib/ad-trigger';
+import { useAdSettings } from './ad-settings-provider';
 import { VideoCard } from './video-card';
 import { SmartVideoPlayer } from './player/smart-video-player';
 
@@ -37,6 +42,9 @@ export function VideoWatchClient({
   video,
   relatedVideos,
 }: VideoWatchClientProps) {
+  const router = useRouter();
+  const adSettings = useAdSettings();
+
   // Engagement state synced with localStorage via useSyncExternalStore
   const [shareOpen, setShareOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -63,10 +71,41 @@ export function VideoWatchClient({
     () => false
   );
 
+  const [liveViews, setLiveViews] = useState<number>(video.views);
+
   useEffect(() => {
     recordWatchHistory(video.id);
     window.dispatchEvent(new Event('vidnest-storage'));
-  }, [video.id]);
+
+    const sessionKey = `vidnest_viewed_${video.id}`;
+    try {
+      if (window.sessionStorage.getItem(sessionKey)) {
+        return;
+      }
+      window.sessionStorage.setItem(sessionKey, '1');
+    } catch {
+      // Proceed even if sessionStorage is restricted
+    }
+
+    let active = true;
+    fetch(`/api/videos/${encodeURIComponent(video.slug)}/view`, {
+      method: 'POST',
+    })
+      .then(async (res) => {
+        if (!res.ok || !active) return;
+        const data = (await res.json().catch(() => ({}))) as { views?: number };
+        if (active && typeof data.views === 'number') {
+          setLiveViews(data.views);
+        }
+      })
+      .catch(() => {
+        // Ignore transient view tracking errors
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [video.id, video.slug]);
 
   function handleVote(choice: 'like' | 'dislike') {
     const next: VoteChoice = vote === choice ? null : choice;
@@ -122,7 +161,7 @@ export function VideoWatchClient({
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[#555555] tabular-nums">
             <span className="inline-flex items-center gap-1.5 font-medium text-[#333]">
               <Eye className="w-4 h-4 text-[#666]" />
-              {video.viewsLabel}
+              {formatViews(Math.max(video.views, liveViews))}
             </span>
             <span>{video.publishedLabel}</span>
             <span>
@@ -180,6 +219,21 @@ export function VideoWatchClient({
           </div>
 
           <div className="flex items-center gap-2 relative">
+            <button
+              type="button"
+              onClick={() => {
+                const directLink = pickDownloadDirectLink(adSettings, 0);
+                if (directLink) {
+                  openAdDirectLink(directLink);
+                }
+                router.push(`/video/${video.slug}/download`);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-semibold bg-[#b87b07] hover:bg-[#966305] text-white rounded-[3px] transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              Download
+            </button>
+
             <button
               type="button"
               onClick={handleToggleSave}

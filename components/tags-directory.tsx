@@ -2,10 +2,8 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Search, ChevronRight, Tag } from 'lucide-react';
-import { getAllTags, type VideoItem } from '@/lib/videos';
-
-const LETTERS = ['All', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'K', 'L', 'M', 'N', 'O', 'Q', 'R', 'S', 'T', 'V', 'W'];
+import { Search, ChevronRight } from 'lucide-react';
+import { getAllTags, type TagSummary, type VideoItem } from '@/lib/videos';
 
 interface TagsDirectoryProps {
   videos: VideoItem[];
@@ -16,18 +14,46 @@ export function TagsDirectory({ videos }: TagsDirectoryProps) {
   const [search, setSearch] = useState('');
   const [letter, setLetter] = useState('All');
 
+  const availableLetters = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of allTags) {
+      const ch = t.name.trim().charAt(0).toUpperCase();
+      if (/[A-Z]/.test(ch)) {
+        set.add(ch);
+      }
+    }
+    return ['All', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
+  }, [allTags]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return allTags.filter((t) => {
-      const matchesQuery = !q || t.name.toLowerCase().includes(q);
-      const matchesLetter =
-        letter === 'All' || t.name.toUpperCase().startsWith(letter);
-      return matchesQuery && matchesLetter;
-    });
+    return allTags
+      .filter((t) => {
+        const matchesQuery = !q || t.name.toLowerCase().includes(q);
+        const matchesLetter =
+          letter === 'All' || t.name.trim().toUpperCase().startsWith(letter);
+        return matchesQuery && matchesLetter;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
   }, [allTags, search, letter]);
 
+  const groupedByLetter = useMemo(() => {
+    const groups = new Map<string, TagSummary[]>();
+    for (const tag of filtered) {
+      const first = tag.name.trim().charAt(0).toUpperCase();
+      const key = /[A-Z]/.test(first) ? first : '#';
+      const bucket = groups.get(key);
+      if (bucket) {
+        bucket.push(tag);
+      } else {
+        groups.set(key, [tag]);
+      }
+    }
+    return Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [filtered]);
+
   return (
-    <div className="max-w-[1440px] mx-auto px-4 lg:px-6 pt-5 pb-10">
+    <div className="max-w-[1440px] mx-auto px-4 lg:px-6 pt-5 pb-12">
       <nav
         aria-label="Breadcrumb"
         className="flex items-center gap-1.5 text-[12.5px] text-[#666666] mb-3"
@@ -42,10 +68,10 @@ export function TagsDirectory({ videos }: TagsDirectoryProps) {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 mb-5 border-b border-[#ececec]">
         <div>
           <h1 className="text-[24px] font-bold tracking-tight text-[#1a1a1a]">
-            Popular Tags
+            Tags
           </h1>
           <p className="mt-1 text-[13.5px] text-[#555555]">
-            Filter {allTags.length} video topics alphabetically or search for a specific subject.
+            Browse all {allTags.length} topics alphabetically or search for a specific tag.
           </p>
         </div>
 
@@ -63,8 +89,8 @@ export function TagsDirectory({ videos }: TagsDirectoryProps) {
       </div>
 
       {/* Alphabet Filter Bar */}
-      <div className="flex flex-wrap items-center gap-1 mb-6">
-        {LETTERS.map((l) => (
+      <div className="flex flex-wrap items-center gap-1 mb-4">
+        {availableLetters.map((l) => (
           <button
             key={l}
             type="button"
@@ -80,22 +106,38 @@ export function TagsDirectory({ videos }: TagsDirectoryProps) {
         ))}
       </div>
 
-      {filtered.length > 0 ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-          {filtered.map((tag) => (
-            <Link
-              key={tag.slug}
-              href={`/tags/${tag.slug}`}
-              className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#f7f7f7] hover:bg-[#fdf6e7] border border-[#e8e8e8] hover:border-[#b87b07] rounded-[3px] transition-colors group"
+      {groupedByLetter.length > 0 ? (
+        <div className="divide-y divide-[#ececec]">
+          {groupedByLetter.map(([groupLetter, items]) => (
+            <section
+              key={groupLetter}
+              aria-labelledby={`tag-group-${groupLetter}`}
+              className="py-5 flex flex-col sm:flex-row sm:items-start gap-3 sm:gap-6"
             >
-              <span className="inline-flex items-center gap-2 text-[13.5px] font-medium text-[#262626] group-hover:text-[#b87b07] truncate">
-                <Tag className="w-3.5 h-3.5 text-[#777] group-hover:text-[#b87b07] shrink-0" />
-                <span className="truncate">{tag.name}</span>
-              </span>
-              <span className="text-[12px] text-[#666666] tabular-nums shrink-0">
-                {tag.count}
-              </span>
-            </Link>
+              <h2
+                id={`tag-group-${groupLetter}`}
+                className="w-10 sm:w-14 shrink-0 text-[15px] font-bold text-[#1a1a1a] pt-0.5"
+              >
+                {groupLetter}
+              </h2>
+
+              <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-2.5">
+                {items.map((tag) => (
+                  <Link
+                    key={tag.slug}
+                    href={`/tags/${tag.slug}`}
+                    className="inline-flex items-baseline gap-1.5 text-[13px] text-[#555555] hover:text-[#b87b07] transition-colors truncate"
+                  >
+                    <span className="truncate">{tag.name}</span>
+                    {tag.count > 0 && (
+                      <span className="text-[11px] text-[#999999] tabular-nums shrink-0">
+                        ({tag.count})
+                      </span>
+                    )}
+                  </Link>
+                ))}
+              </div>
+            </section>
           ))}
         </div>
       ) : (

@@ -173,14 +173,18 @@ export function SearchResultsClient({
           ) : (
             <div className="bg-[#f7f7f7] border border-[#e8e8e8] rounded-[4px] py-12 px-6 text-center">
               <p className="text-[16px] font-bold text-[#1a1a1a] mb-2">
-                {initialQuery
-                  ? `No videos matched "${initialQuery}"`
-                  : 'No videos published yet'}
+                {activeSort === 'longest'
+                  ? 'No matching videos longer than 10 minutes'
+                  : initialQuery
+                    ? `No videos matched "${initialQuery}"`
+                    : 'No videos published yet'}
               </p>
               <p className="text-[13.5px] text-[#666666] mb-5">
-                {popularTags.length > 0
-                  ? 'Try a broader keyword or explore one of these popular tags:'
-                  : 'Videos published in the Admin Panel will appear here.'}
+                {activeSort === 'longest'
+                  ? 'Only videos over 10:00 appear under Longest. Try switching to Most viewed or Newest.'
+                  : popularTags.length > 0
+                    ? 'Try a broader keyword or explore one of these popular tags:'
+                    : 'Videos published in the Admin Panel will appear here.'}
               </p>
               {popularTags.length > 0 ? (
                 <div className="flex flex-wrap justify-center gap-2">

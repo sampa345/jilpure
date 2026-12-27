@@ -58,7 +58,7 @@ export const createVideoSchema = z.object({
     .default('00:00'),
   durationSeconds: z.number().int().min(0).max(86400 * 7).optional(),
   durationFormatted: z.string().trim().max(20).optional(),
-  tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  tags: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
   thumbnail: z
     .string()
     .trim()

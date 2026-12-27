@@ -9,6 +9,23 @@ import {
 
 export const dynamic = 'force-dynamic';
 
+const bannerConfigSchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .regex(/^[a-zA-Z0-9_-]{8,80}$/, 'Invalid Adsterra Banner Key.'),
+    scriptHost: z
+      .string()
+      .trim()
+      .min(3)
+      .max(160),
+    width: z.number().int().min(120).max(1200).default(728),
+    height: z.number().int().min(50).max(800).default(90),
+  })
+  .nullable()
+  .optional();
+
 const updateAdSettingsSchema = z.object({
   adsterraDirectLink: z
     .string()
@@ -19,6 +36,23 @@ const updateAdSettingsSchema = z.object({
       'Please enter a valid https:// or http:// Adsterra Direct Link URL.'
     ),
   adsterraEnabled: z.boolean().default(true),
+  downloadDirectLinks: z
+    .array(
+      z
+        .string()
+        .trim()
+        .max(1000)
+        .refine(
+          (val) => isValidAdDirectLinkInput(val),
+          'All download Direct Links must be valid https:// or http:// URLs.'
+        )
+    )
+    .max(6)
+    .optional()
+    .default([]),
+  downloadAdsEnabled: z.boolean().optional().default(true),
+  adsterraBannerTop: bannerConfigSchema,
+  adsterraBannerMid: bannerConfigSchema,
 });
 
 export async function GET(req: NextRequest) {

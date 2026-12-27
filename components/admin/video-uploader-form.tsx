@@ -5,8 +5,6 @@ import {
   UploadCloud,
   Film,
   Image as ImageIcon,
-  X,
-  Plus,
   Check,
   Loader2,
   Eye,
@@ -20,6 +18,7 @@ import {
   parseFlexibleDurationToSeconds,
 } from '@/lib/metadata/types';
 import { VideoThumbnail } from '../video-thumbnail';
+import { TagPicker } from './tag-picker';
 
 const PRESET_THUMBNAILS = [
   { label: 'Coastal Cliff', url: '/images/travel-coast.jpg' },
@@ -83,9 +82,8 @@ export function VideoUploaderForm({
     editingVideo?.status ?? 'published'
   );
   const [tags, setTags] = useState<string[]>(editingVideo?.tags ?? []);
-  const [tagDraft, setTagDraft] = useState('');
   const [isHD, setIsHD] = useState(editingVideo?.isHD ?? true);
-  const [beingWatched, setBeingWatched] = useState(editingVideo?.beingWatched ?? true);
+  const [beingWatched, setBeingWatched] = useState(editingVideo?.beingWatched ?? false);
   const [trending, setTrending] = useState(editingVideo?.trending ?? false);
 
   const [thumbnail, setThumbnail] = useState(editingVideo?.thumbnail ?? '/images/travel-coast.jpg');
@@ -271,23 +269,6 @@ export function VideoUploaderForm({
     }
   }
 
-  function addTagFromDraft() {
-    const cleaned = tagDraft.trim().replace(/,+/g, '');
-    if (!cleaned) return;
-    if (tags.length >= 20) return;
-    if (!tags.some((t) => t.toLowerCase() === cleaned.toLowerCase())) {
-      setTags((prev) => [...prev, cleaned]);
-    }
-    setTagDraft('');
-  }
-
-  function handleTagKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter' || e.key === ',') {
-      e.preventDefault();
-      addTagFromDraft();
-    }
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -358,7 +339,6 @@ export function VideoUploaderForm({
         setDescription('');
         setHighlightPhrase('');
         setTags([]);
-        setTagDraft('');
         setVideoUrl('');
         setVideoMeta(null);
         setThumbMeta(null);
@@ -727,53 +707,13 @@ export function VideoUploaderForm({
           </div>
 
           {/* Tags Editor */}
-          <div>
-            <label
-              htmlFor="video-tags"
-              className="block text-[12.5px] font-semibold text-[#262626] mb-1"
-            >
-              Tags
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                id="video-tags"
-                type="text"
-                value={tagDraft}
-                onChange={(e) => setTagDraft(e.target.value)}
-                onKeyDown={handleTagKeyDown}
-                placeholder="Type a tag and press Enter..."
-                className="flex-1 h-[36px] px-3 text-[13px] bg-white border border-[#d6d6d6] rounded-[3px] focus:outline-none focus:border-[#b87b07]"
-              />
-              <button
-                type="button"
-                onClick={addTagFromDraft}
-                className="h-[36px] px-3 inline-flex items-center gap-1 text-[12.5px] font-semibold bg-[#efefef] hover:bg-[#e2e2e2] text-[#222] rounded-[3px] cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add
-              </button>
-            </div>
-            {tags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {tags.map((t) => (
-                  <span
-                    key={t}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium bg-[#f2f2f2] text-[#333] rounded-[3px]"
-                  >
-                    {t}
-                    <button
-                      type="button"
-                      onClick={() => setTags((prev) => prev.filter((item) => item !== t))}
-                      aria-label={`Remove ${t}`}
-                      className="text-[#777] hover:text-[#b33a3a] cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
+          <TagPicker
+            id="video-tags"
+            label="Tags"
+            value={tags}
+            onChange={setTags}
+            disabled={submitting}
+          />
 
           <div>
             <label

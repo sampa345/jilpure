@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState, useRef } from 'react';
+import React, { useMemo, useState, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Plus, SlidersHorizontal, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -14,10 +14,37 @@ import {
   type SortKey,
   type VideoItem,
 } from '@/lib/videos';
+import { getWatchHistoryIds } from '@/lib/storage';
 import { SidebarFilters } from './sidebar-filters';
 import { VideoCard } from './video-card';
 import { SortTabs } from './sort-tabs';
 import { Pagination } from './pagination';
+
+const EMPTY_HISTORY_IDS: string[] = [];
+let cachedHistoryRaw = '';
+let cachedHistoryIds: string[] = EMPTY_HISTORY_IDS;
+
+function subscribeHistory(callback: () => void) {
+  window.addEventListener('storage', callback);
+  window.addEventListener('vidnest-storage', callback);
+  return () => {
+    window.removeEventListener('storage', callback);
+    window.removeEventListener('vidnest-storage', callback);
+  };
+}
+
+function getHistorySnapshot(): string[] {
+  const raw = JSON.stringify(getWatchHistoryIds());
+  if (raw !== cachedHistoryRaw) {
+    cachedHistoryRaw = raw;
+    cachedHistoryIds = JSON.parse(raw) as string[];
+  }
+  return cachedHistoryIds;
+}
+
+function getServerHistorySnapshot(): string[] {
+  return EMPTY_HISTORY_IDS;
+}
 
 const PER_PAGE = 20;
 
@@ -37,11 +64,29 @@ export function HomeFeed({
   const [currentPage, setCurrentPage] = useState(1);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const catalogRef = useRef<HTMLElement>(null);
-
-  const beingWatched = useMemo(
-    () => videos.filter((v) => v.beingWatched).slice(0, 10),
-    [videos]
+  const watchHistoryIds = useSyncExternalStore(
+    subscribeHistory,
+    getHistorySnapshot,
+    getServerHistorySnapshot
   );
+
+  // Show only videos that have actually been watched by users (real views > 0 or browser watch history)
+  const beingWatched = useMemo(() => {
+    const historyIndex = new Map(watchHistoryIds.map((id, idx) => [id, idx]));
+    return videos
+      .filter((v) => v.views > 0 || historyIndex.has(v.id))
+      .sort((a, b) => {
+        const ha = historyIndex.get(a.id);
+        const hb = historyIndex.get(b.id);
+        if (ha !== undefined && hb !== undefined) return ha - hb;
+        if (ha !== undefined) return -1;
+        if (hb !== undefined) return 1;
+        const ua = a.updatedAt ?? a.publishedAt ?? '';
+        const ub = b.updatedAt ?? b.publishedAt ?? '';
+        return ub.localeCompare(ua) || b.views - a.views;
+      })
+      .slice(0, 10);
+  }, [videos, watchHistoryIds]);
 
   const sortedCatalog = useMemo(
     () => sortVideos(videos, activeSort, randomSeed),
@@ -166,6 +211,22 @@ export function HomeFeed({
                   onPageChange={handlePageChange}
                 />
               </>
+            ) : activeSort === 'longest' && videos.length > 0 ? (
+              <div className="bg-[#f7f7f7] border border-[#e8e8e8] rounded-[4px] py-14 px-6 text-center">
+                <p className="text-[16px] font-bold text-[#1a1a1a] mb-1.5">
+                  No videos longer than 10 minutes yet
+                </p>
+                <p className="text-[13.5px] text-[#666666] mb-5 max-w-[460px] mx-auto">
+                  The Longest filter only shows videos over 10:00 in duration. Switch to Newest or another tab to browse all videos.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleSortChange('newest')}
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2 text-[13px] font-semibold bg-[#b87b07] hover:bg-[#966305] text-white rounded-[3px] transition-colors cursor-pointer"
+                >
+                  Show Newest Videos
+                </button>
+              </div>
             ) : (
               <div className="bg-[#f7f7f7] border border-[#e8e8e8] rounded-[4px] py-14 px-6 text-center">
                 <p className="text-[16px] font-bold text-[#1a1a1a] mb-1.5">

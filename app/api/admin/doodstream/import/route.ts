@@ -13,7 +13,7 @@ import {
   parseFlexibleDurationToSeconds,
 } from '@/lib/metadata/types.ts';
 import { sanitizeExternalUrl } from '@/lib/metadata/html-parser.ts';
-import { cleanVideoTitle } from '@/lib/video-text-cleaner.ts';
+import { cleanVideoTags, cleanVideoTitle } from '@/lib/video-text-cleaner.ts';
 import { createVideosBatch, listVideos } from '@/lib/video-store.ts';
 import { isSafeMediaUrl, type CreateVideoInput } from '@/lib/video-validation.ts';
 
@@ -34,8 +34,9 @@ const doodImportRequestSchema = z.object({
   region: z.enum(['sri-lanka', 'india']).nullable().optional().default(null),
   status: z.enum(['published', 'draft']).default('published'),
   isHD: z.boolean().default(true),
-  beingWatched: z.boolean().default(true),
+  beingWatched: z.boolean().default(false),
   trending: z.boolean().default(false),
+  tags: z.array(z.string().trim().min(1).max(60)).max(20).optional().default([]),
   skipDuplicates: z.boolean().default(true),
   mirrorThumbnails: z.boolean().default(false),
 });
@@ -75,9 +76,11 @@ export async function POST(req: NextRequest) {
       isHD,
       beingWatched,
       trending,
+      tags,
       skipDuplicates,
       mirrorThumbnails,
     } = parsed.data;
+    const cleanedBatchTags = cleanVideoTags(tags);
 
     // Deduplicate both within the incoming batch and against existing catalog
     const existingCodes = new Set<string>();
@@ -180,7 +183,7 @@ export async function POST(req: NextRequest) {
         duration: durationFormatted,
         durationSeconds,
         durationFormatted,
-        tags: [],
+        tags: cleanedBatchTags,
         thumbnail: resolvedThumb,
         videoUrl: safeEmbed,
         embedUrl: safeEmbed,

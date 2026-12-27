@@ -123,7 +123,8 @@ export function VideoListingView({
               </p>
             )}
             <p className="mt-1.5 text-[12.5px] text-[#666666] tabular-nums">
-              {videos.length} {videos.length === 1 ? 'video' : 'videos'} available
+              {sorted.length} {sorted.length === 1 ? 'video' : 'videos'} available
+              {activeSort === 'longest' ? ' (over 10 min)' : ''}
             </p>
           </div>
 
@@ -145,17 +146,33 @@ export function VideoListingView({
           ) : (
             <div className="bg-[#f7f7f7] border border-[#e8e8e8] rounded-[4px] py-12 px-6 text-center">
               <p className="text-[15px] font-semibold text-[#1a1a1a] mb-1">
-                No videos found in this collection yet
+                {activeSort === 'longest' && videos.length > 0
+                  ? 'No videos longer than 10 minutes in this collection'
+                  : 'No videos found in this collection yet'}
               </p>
               <p className="text-[13px] text-[#666666] mb-4">
-                Try exploring another category or browse the newest releases.
+                {activeSort === 'longest' && videos.length > 0
+                  ? 'Switch to Newest or Most viewed to see all videos in this collection.'
+                  : activeTagSlug
+                    ? 'Try exploring another tag or browse the newest releases.'
+                    : 'Try exploring another category or browse the newest releases.'}
               </p>
-              <Link
-                href="/"
-                className="inline-flex items-center justify-center px-5 py-2 text-[13px] font-semibold bg-[#b87b07] hover:bg-[#966305] text-white rounded-[3px] transition-colors"
-              >
-                Back to Home
-              </Link>
+              {activeSort === 'longest' && videos.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => handleSortChange('newest')}
+                  className="inline-flex items-center justify-center px-5 py-2 text-[13px] font-semibold bg-[#b87b07] hover:bg-[#966305] text-white rounded-[3px] transition-colors cursor-pointer"
+                >
+                  Show Newest Videos
+                </button>
+              ) : (
+                <Link
+                  href="/"
+                  className="inline-flex items-center justify-center px-5 py-2 text-[13px] font-semibold bg-[#b87b07] hover:bg-[#966305] text-white rounded-[3px] transition-colors"
+                >
+                  Back to Home
+                </Link>
+              )}
             </div>
           )}
         </div>

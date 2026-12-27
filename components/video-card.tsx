@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, ThumbsUp } from 'lucide-react';
 import type { VideoItem } from '@/lib/videos';
+import { openAdDirectLink } from '@/lib/ad-trigger';
 import { useAdSettings } from './ad-settings-provider';
 import { VideoThumbnail } from './video-thumbnail';
 
@@ -34,14 +35,7 @@ export function VideoCard({ video }: VideoCardProps) {
     router.push(`/video/${video.slug}`);
 
     // 2. Open Adsterra Direct Link in a new tab synchronously within the user gesture
-    const anchor = document.createElement('a');
-    anchor.href = adsterraDirectLink;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    anchor.style.display = 'none';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
+    openAdDirectLink(adsterraDirectLink);
   }
 
   return (

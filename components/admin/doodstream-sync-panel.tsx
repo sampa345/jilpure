@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { CATEGORIES, type CategoryInfo } from '@/lib/videos';
 import { VideoThumbnail } from '../video-thumbnail';
+import { TagPicker } from './tag-picker';
 
 interface DoodFolder {
   folderId: string;
@@ -86,10 +87,11 @@ export function DoodStreamSyncPanel({
   const [region, setRegion] = useState<'global' | 'sri-lanka' | 'india'>('global');
   const [status, setStatus] = useState<'published' | 'draft'>('published');
   const [isHD, setIsHD] = useState(true);
-  const [beingWatched, setBeingWatched] = useState(true);
+  const [beingWatched, setBeingWatched] = useState(false);
   const [trending, setTrending] = useState(false);
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [mirrorThumbnails, setMirrorThumbnails] = useState(false);
+  const [batchTags, setBatchTags] = useState<string[]>([]);
 
   const [importingSelected, setImportingSelected] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{
@@ -257,6 +259,7 @@ export function DoodStreamSyncPanel({
         isHD,
         beingWatched,
         trending,
+        tags: batchTags,
         skipDuplicates,
         mirrorThumbnails,
       }),
@@ -760,6 +763,16 @@ export function DoodStreamSyncPanel({
               />
               Copy thumbnails to Supabase Storage
             </label>
+          </div>
+
+          <div className="pt-2 border-t border-[#efefef]">
+            <TagPicker
+              id="dood-batch-tags"
+              label="Assign Tags to Imported Videos (optional)"
+              value={batchTags}
+              onChange={setBatchTags}
+              disabled={busy}
+            />
           </div>
         </div>
       )}

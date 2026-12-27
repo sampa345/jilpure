@@ -1,6 +1,8 @@
 import type { SubtitleTrack } from './video-providers';
 import type { MetadataStatus } from './metadata/types';
+import { DEFAULT_TAGS } from './default-tags';
 
+export { DEFAULT_TAGS };
 export type SortKey = 'newest' | 'best' | 'most-viewed' | 'longest' | 'random';
 
 export interface VideoItem {
@@ -39,7 +41,10 @@ export interface VideoItem {
   metadataStatus?: MetadataStatus;
   subtitles?: SubtitleTrack[];
   status?: 'published' | 'draft';
+  updatedAt?: string;
 }
+
+export const LONG_VIDEO_MIN_SECONDS = 600; // > 10 minutes
 
 export interface CategoryInfo {
   id?: string;
@@ -218,15 +223,35 @@ export interface TagSummary {
 }
 
 export function getAllTags(sourceVideos: VideoItem[] = VIDEOS): TagSummary[] {
-  const map = new Map<string, number>();
+  const map = new Map<string, TagSummary>();
+
+  for (const tag of DEFAULT_TAGS) {
+    const trimmed = tag.trim();
+    const slug = slugify(trimmed);
+    if (!slug || map.has(slug)) continue;
+    map.set(slug, { name: trimmed, slug, count: 0 });
+  }
+
   for (const v of sourceVideos) {
-    for (const t of v.tags) {
-      map.set(t, (map.get(t) ?? 0) + 1);
+    const seenVideoSlugs = new Set<string>();
+    for (const raw of v.tags) {
+      const trimmed = raw.trim();
+      const slug = slugify(trimmed);
+      if (!slug || seenVideoSlugs.has(slug)) continue;
+      seenVideoSlugs.add(slug);
+
+      const existing = map.get(slug);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(slug, { name: trimmed, slug, count: 1 });
+      }
     }
   }
-  return Array.from(map.entries())
-    .map(([name, count]) => ({ name, slug: slugify(name), count }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+  return Array.from(map.values()).sort(
+    (a, b) => b.count - a.count || a.name.localeCompare(b.name)
+  );
 }
 
 export function getTagNameBySlug(slug: string, sourceVideos: VideoItem[] = VIDEOS): string | undefined {
@@ -245,7 +270,9 @@ export function sortVideos(list: VideoItem[], sort: SortKey, seed = 0): VideoIte
     case 'most-viewed':
       return copy.sort((a, b) => b.views - a.views);
     case 'longest':
-      return copy.sort((a, b) => b.durationSeconds - a.durationSeconds);
+      return copy
+        .filter((v) => v.durationSeconds > LONG_VIDEO_MIN_SECONDS)
+        .sort((a, b) => b.durationSeconds - a.durationSeconds);
     case 'random': {
       // Deterministic pseudo-shuffle based on seed so SSR/CSR stay consistent
       return copy.sort((a, b) => {

@@ -12,11 +12,33 @@ interface AdSettingsProviderProps {
   children: React.ReactNode;
 }
 
+function coerceSettings(data: Partial<AdSettings> | undefined): AdSettings {
+  return {
+    adsterraDirectLink:
+      typeof data?.adsterraDirectLink === 'string'
+        ? data.adsterraDirectLink
+        : '',
+    adsterraEnabled:
+      typeof data?.adsterraEnabled === 'boolean' ? data.adsterraEnabled : true,
+    downloadDirectLinks: Array.isArray(data?.downloadDirectLinks)
+      ? data.downloadDirectLinks.filter((u): u is string => typeof u === 'string' && Boolean(u.trim()))
+      : [],
+    downloadAdsEnabled:
+      typeof data?.downloadAdsEnabled === 'boolean'
+        ? data.downloadAdsEnabled
+        : true,
+    adsterraBannerTop: data?.adsterraBannerTop ?? null,
+    adsterraBannerMid: data?.adsterraBannerMid ?? null,
+  };
+}
+
 export function AdSettingsProvider({
   initialSettings = DEFAULT_AD_SETTINGS,
   children,
 }: AdSettingsProviderProps) {
-  const [settings, setSettings] = useState<AdSettings>(initialSettings);
+  const [settings, setSettings] = useState<AdSettings>(() =>
+    coerceSettings(initialSettings)
+  );
 
   useEffect(() => {
     let active = true;
@@ -27,16 +49,7 @@ export function AdSettingsProvider({
           if (!res.ok || !active) return;
           const data = (await res.json()) as Partial<AdSettings>;
           if (!active) return;
-          setSettings({
-            adsterraDirectLink:
-              typeof data.adsterraDirectLink === 'string'
-                ? data.adsterraDirectLink
-                : '',
-            adsterraEnabled:
-              typeof data.adsterraEnabled === 'boolean'
-                ? data.adsterraEnabled
-                : true,
-          });
+          setSettings(coerceSettings(data));
         })
         .catch(() => {
           // Keep current settings if network request fails
@@ -48,7 +61,7 @@ export function AdSettingsProvider({
     function handleCustomUpdate(event: Event) {
       const custom = event as CustomEvent<AdSettings>;
       if (custom.detail && typeof custom.detail.adsterraDirectLink === 'string') {
-        setSettings(custom.detail);
+        setSettings(coerceSettings(custom.detail));
       } else {
         refreshFromServer();
       }
